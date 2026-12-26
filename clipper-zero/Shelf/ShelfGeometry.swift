@@ -26,11 +26,11 @@ struct ShelfMorph: Equatable {
         self.pull = pull
     }
 
-    init(phase: ShelfPhase, holdsItems: Bool, pull: ShelfPull = .none) {
+    init(phase: ShelfPhase, showsCount: Bool, pull: ShelfPull = .none) {
         self.init(
             openness: phase == .open ? 1 : 0,
             swell: phase == .swollen ? 1 : 0,
-            count: holdsItems ? 1 : 0,
+            count: showsCount ? 1 : 0,
             pull: pull
         )
     }
@@ -87,8 +87,17 @@ struct ShelfGeometry: Equatable {
         )
     }
 
+    /// How far right of the notch's center the item count is. It moves with the shape's right edge,
+    /// so it starts out behind the notch and slides out from there.
+    func countOffset(for morph: ShelfMorph) -> CGFloat {
+        notch.notchSize.width / 2
+            + (max(morph.count, 0) - 0.5) * Self.countWidth
+            // Stay in the middle of the room beside the notch when that gets wider.
+            + max(morph.swell, 0) * Self.swell.width / 2
+    }
+
     func visibleFrame(for phase: ShelfPhase, holdsItems: Bool) -> NSRect {
-        let shape = shape(for: ShelfMorph(phase: phase, holdsItems: holdsItems))
+        let shape = shape(for: ShelfMorph(phase: phase, showsCount: holdsItems))
         return NSRect(
             x: notch.notchFrame.midX + shape.offset - shape.notch.width / 2,
             y: notch.notchFrame.maxY - shape.notch.height,

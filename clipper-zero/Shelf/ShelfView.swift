@@ -4,6 +4,10 @@ import SwiftUI
 @Observable
 final class ShelfPresentation {
     var phase = ShelfPhase.closed
+    /// Whether the item count is beside the notch, or hidden behind it.
+    var isCountOut = false
+    /// The number shown there. It trails the real count, so that the change can be seen.
+    var shownCount = 0
     /// True while something is being dragged over the shelf.
     var isTargeted = false
     var pull = ShelfPull.none
@@ -21,29 +25,14 @@ struct ShelfView: View {
     private var notchSize: CGSize { geometry.notch.notchSize }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            // Always present, because a tile has to outlive the drag that started from it.
-            shelf
-                .frame(width: geometry.openSize.width, height: geometry.openSize.height)
-                .modifier(ShelfMotionModifier(presentation: presentation, store: store, geometry: geometry))
-                .accessibilityHidden(presentation.phase != .open)
-
-            count
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // The shelf has to match the notch, so it is dark in both system appearances.
-        .environment(\.colorScheme, .dark)
-    }
-
-    private var count: some View {
-        Text("\(store.items.count)")
-            .font(.system(size: 12, weight: .semibold))
-            .monospacedDigit()
-            .foregroundStyle(.white)
-            .frame(width: ShelfGeometry.countWidth, height: notchSize.height)
-            .offset(x: (notchSize.width + ShelfGeometry.countWidth) / 2)
-            .opacity(presentation.phase == .open || store.items.isEmpty ? 0 : 1)
-            .accessibilityLabel("\(store.items.count) items on the shelf")
+        // Always present, because a tile has to outlive the drag that started from it.
+        shelf
+            .frame(width: geometry.openSize.width, height: geometry.openSize.height)
+            .accessibilityHidden(presentation.phase != .open)
+            .modifier(ShelfMotionModifier(presentation: presentation, geometry: geometry))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // The shelf has to match the notch, so it is dark in both system appearances.
+            .environment(\.colorScheme, .dark)
     }
 
     private var shelf: some View {
@@ -161,61 +150,103 @@ private struct ShelfTile: View {
     }
 }
 
+// MARK: - Count
+
+private struct ShelfCount: View {
+    let presentation: ShelfPresentation
+    let height: CGFloat
+
+    var body: some View {
+        Text("\(presentation.shownCount)")
+            .font(.system(size: 12, weight: .semibold))
+            .monospacedDigit()
+            .contentTransition(.numericText(value: Double(presentation.shownCount)))
+            .foregroundStyle(.white)
+            .frame(width: ShelfGeometry.countWidth, height: height)
+            .accessibilityLabel("\(presentation.shownCount) items on the shelf")
+            .accessibilityHidden(!presentation.isCountOut)
+    }
+}
+
 // MARK: - Morph
 
 /// Reads everything that changes while something is being dragged. It is separate from the view,
 /// so that following a drag doesn't rebuild the shelf's items 60 times a second.
 private struct ShelfMotionModifier: ViewModifier {
     let presentation: ShelfPresentation
-    let store: ShelfStore
     let geometry: ShelfGeometry
 
     func body(content: Content) -> some View {
         let morph = ShelfMorph(
             phase: presentation.phase,
-            holdsItems: !store.items.isEmpty,
+            showsCount: presentation.isCountOut,
             pull: presentation.pull
         )
         let jelly = presentation.jelly
 
         TimelineView(.animation(paused: jelly == .still)) { timeline in
-            content.modifier(ShelfMorphModifier(
+            content.modifier(ShelfCountModifier(
                 morph: morph,
                 wobble: jelly.wobble(at: timeline.date.timeIntervalSinceReferenceDate),
+                presentation: presentation,
                 geometry: geometry
             ))
         }
     }
 }
 
+/// Animates only the room for the item count. SwiftUI runs one spring for everything a modifier
+/// animates, and the count comes out with its own while the shelf is still closing.
+private struct ShelfCountModifier: ViewModifier, Animatable {
+    var morph: ShelfMorph
+    let wobble: ShelfWobble
+    let presentation: ShelfPresentation
+    let geometry: ShelfGeometry
+
+    var animatableData: CGFloat {
+        get { morph.count }
+        set { morph.count = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.modifier(ShelfMorphModifier(
+            morph: morph,
+            wobble: wobble,
+            presentation: presentation,
+            geometry: geometry
+        ))
+    }
+}
+
 /// Draws its content inside the black notch shape and animates between the shelf's phases.
 private struct ShelfMorphModifier: ViewModifier, Animatable {
     var morph: ShelfMorph
-    /// Not part of `animatableData`, because it already changes smoothly on its own.
+    /// Not part of `animatableData`, like `morph.count`, because it already changes smoothly on its own.
     let wobble: ShelfWobble
+    let presentation: ShelfPresentation
     let geometry: ShelfGeometry
 
     typealias Pair = AnimatablePair<CGFloat, CGFloat>
 
-    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, AnimatablePair<Pair, Pair>> {
+    var animatableData: AnimatablePair<AnimatablePair<Pair, CGFloat>, AnimatablePair<Pair, Pair>> {
         get {
             let pull = morph.pull
             return AnimatablePair(
-                AnimatablePair(Pair(morph.openness, morph.swell), Pair(morph.count, pull.strength)),
+                AnimatablePair(Pair(morph.openness, morph.swell), pull.strength),
                 AnimatablePair(Pair(pull.anchor.x, pull.anchor.y), Pair(pull.direction.dx, pull.direction.dy))
             )
         }
         set {
-            let (phase, rest) = (newValue.first.first, newValue.first.second)
+            let (phase, strength) = (newValue.first.first, newValue.first.second)
             let (anchor, direction) = (newValue.second.first, newValue.second.second)
             morph = ShelfMorph(
                 openness: phase.first,
                 swell: phase.second,
-                count: rest.first,
+                count: morph.count,
                 pull: ShelfPull(
                     anchor: CGPoint(x: anchor.first, y: anchor.second),
                     direction: CGVector(dx: direction.first, dy: direction.second),
-                    strength: rest.second
+                    strength: strength
                 )
             )
         }
@@ -225,12 +256,18 @@ private struct ShelfMorphModifier: ViewModifier, Animatable {
         let silhouette = geometry.shape(for: morph, wobble: wobble)
         // Content appears once the shape is large enough to hold it, and leaves first on the way back.
         let reveal = min(max((morph.openness - 0.2) / 0.6, 0), 1)
+        let countReveal = min(max(morph.count / 0.5, 0), 1)
 
         content
             // Scales with the shape, so its sides are never cut off on the way.
             .scaleEffect(silhouette.notch.width / geometry.openSize.width, anchor: .top)
             .blur(radius: 10 * (1 - reveal))
             .opacity(reveal)
+            .overlay(alignment: .top) {
+                ShelfCount(presentation: presentation, height: geometry.notch.notchSize.height)
+                    .offset(x: geometry.countOffset(for: morph))
+                    .opacity(countReveal)
+            }
             .background(Color.black)
             .clipShape(silhouette)
             // Drawn behind the clipped content so the overshoot below it is filled too.
