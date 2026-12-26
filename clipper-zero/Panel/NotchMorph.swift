@@ -8,10 +8,9 @@ final class NotchPresentation {
 }
 
 enum NotchMotion {
-    // Settles in under 400 ms, bounce included.
-    static let open: Animation = .spring(duration: 0.3, bounce: 0.2)
-    // The slight bounce makes it reach the notch at speed instead of creeping the last few points.
-    static let close: Animation = .spring(duration: 0.32, bounce: 0.15)
+    // Both settle in under 400 ms, bounce included. More bounce than this takes longer to settle.
+    static let open: Animation = .spring(duration: 0.32, bounce: 0.3)
+    static let close: Animation = .spring(duration: 0.3, bounce: 0.3)
 }
 
 // MARK: - Shape
@@ -74,22 +73,24 @@ nonisolated struct NotchShape: Shape {
 }
 
 extension NotchShape {
-    /// The shape part way from `closed` (progress 0) to `open` (1). Past 1 only the height grows.
+    /// The shape part way from `closed` (progress 0) to `open` (1). Springs push progress past
+    /// both ends: past 1 the shape stretches, and below 0 it rebounds off the notch.
     /// Shared by everything that opens out of the notch, so it all moves the same way.
     init(from closed: CGSize, to open: CGSize, notchHeight: CGFloat, progress: CGFloat) {
         let target = max(progress, 0)
-        let clamped = min(target, 1)
         // Width leads and height follows, so the notch swells sideways before it drops.
-        let widthProgress = 1 - pow(1 - clamped, 1.4)
+        let widthProgress = target + 0.35 * target * (1 - target)
         let heightProgress = pow(target, 1.25)
+        // Nothing can get smaller than the notch, so the overshoot on closing turns into a small bulge.
+        let rebound = max(-progress, 0)
 
         // Sized from the notch's height, because its size in points depends on the display scaling.
         let closedFlare = notchHeight * 0.18
         let closedCorner = notchHeight * 0.3
 
         self.init(
-            width: closed.width + (open.width - closed.width) * widthProgress,
-            height: closed.height + (open.height - closed.height) * heightProgress,
+            width: closed.width + (open.width - closed.width) * widthProgress + 240 * rebound,
+            height: closed.height + (open.height - closed.height) * heightProgress + 160 * rebound,
             flareRadius: closedFlare + (20 - closedFlare) * widthProgress,
             cornerRadius: closedCorner + (28 - closedCorner) * widthProgress
         )
@@ -98,8 +99,7 @@ extension NotchShape {
 
 // MARK: - Morph
 
-/// Interpolates between the closed notch (0) and the open panel (1). A spring may push
-/// progress slightly past 1, which stretches the height but not the width.
+/// Interpolates between the closed notch (0) and the open panel (1).
 struct NotchMorphModifier: ViewModifier, Animatable {
     var progress: CGFloat
     let notchSize: CGSize

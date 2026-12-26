@@ -102,7 +102,7 @@ final class PanelController {
             let thisClose = closeCount
 
             notchPanel.releaseFocus()
-            withAnimation(NotchMotion.close, completionCriteria: .logicallyComplete) {
+            withAnimation(NotchMotion.close, completionCriteria: .removed) {
                 notch.presentation.isOpen = false
             } completion: { [weak self] in
                 guard let self, self.isClosing, self.closeCount == thisClose else { return }
