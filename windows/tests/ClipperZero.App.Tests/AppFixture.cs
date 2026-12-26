@@ -42,7 +42,6 @@ public sealed class AppFixture : IDisposable
         {
             try
             {
-                Application.ResourceAssembly = typeof(App).Assembly;
                 App = new App();
                 App.InitializeComponent();
                 App.Startup += (_, _) => App.Dispatcher.BeginInvoke(started.Set);

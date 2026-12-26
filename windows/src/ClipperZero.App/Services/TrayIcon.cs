@@ -15,7 +15,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quit", null, (_, _) => quit());
 
-        using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/app.ico")).Stream;
+        using var stream = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/ClipperZero;component/Assets/app.ico")).Stream;
         _icon = new NotifyIcon
         {
             Icon = new Icon(stream, SystemInformation.SmallIconSize),

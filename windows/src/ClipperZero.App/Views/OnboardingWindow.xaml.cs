@@ -46,7 +46,7 @@ public partial class OnboardingWindow : Window
         var page = Pages[index];
         var accent = new SolidColorBrush(page.Accent);
 
-        Picture.Source = new BitmapImage(new Uri($"pack://application:,,,/Assets/onboarding-{page.Picture}.jpg"));
+        Picture.Source = new BitmapImage(new Uri($"pack://application:,,,/ClipperZero;component/Assets/onboarding-{page.Picture}.jpg"));
         IconText.Text = page.Icon;
         IconText.Foreground = accent;
         IconFrame.Background = new SolidColorBrush(page.Accent) { Opacity = 0.15 };

@@ -169,7 +169,7 @@ public partial class App : Application
 
     private void PlayPop()
     {
-        _pop ??= new SoundPlayer(GetResourceStream(new Uri("pack://application:,,,/Assets/pop.wav")).Stream);
+        _pop ??= new SoundPlayer(GetResourceStream(new Uri("pack://application:,,,/ClipperZero;component/Assets/pop.wav")).Stream);
         _pop.Play();
     }
 
