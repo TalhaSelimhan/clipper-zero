@@ -3,7 +3,7 @@ import AppKit
 /// Where the camera housing sits on a screen, and the frames the panel uses when it opens out of it.
 struct NotchGeometry: Equatable {
     /// Transparent space around the open panel for its shadow, flared corners and spring overshoot.
-    static let sideMargin: CGFloat = 48
+    static let sideMargin: CGFloat = 64
     static let bottomMargin: CGFloat = 72
 
     /// The camera housing, in global screen coordinates.
