@@ -38,7 +38,7 @@ A lightweight, keyboard-driven clipboard history manager for macOS. Lives in you
 
 Download the latest DMG from [GitHub Releases](https://github.com/TalhaSelimhan/clipper-zero/releases), open it, and drag Clipper Zero to Applications.
 
-On first launch, grant **Accessibility** permission when prompted (required for the global hotkey and paste injection).
+On first launch, grant **Accessibility** permission when prompted (required for the global hotkey and paste injection). System Settings > Privacy & Security calls it **System & App Protection Override** since macOS 27.3, and **Device Control and Data Access** on macOS 27.0 to 27.2.
 
 ## Requirements
 

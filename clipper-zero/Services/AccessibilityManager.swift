@@ -12,8 +12,8 @@ enum AccessibilityManager {
     static func promptForAccessibility() {
         if !isAccessibilityGranted() {
             let alert = NSAlert()
-            alert.messageText = "Accessibility Permission Required"
-            alert.informativeText = "Clipper Zero needs Accessibility permission to:\n\n• Register the global hotkey (⌘⇧V)\n• Paste clips into other apps\n\nPlease grant access in System Settings → Privacy & Security → Accessibility."
+            alert.messageText = "Permission Required"
+            alert.informativeText = "Clipper Zero needs your permission to:\n\n• Register the global hotkey (⌘⇧V)\n• Paste clips into other apps\n\nPlease grant access in System Settings → Privacy & Security → \(settingsPageName). If Clipper Zero isn't listed there, add it with the + button."
             alert.alertStyle = .informational
             alert.addButton(withTitle: "Open System Settings")
             alert.addButton(withTitle: "Later")
@@ -21,6 +21,17 @@ enum AccessibilityManager {
             if alert.runModal() == .alertFirstButtonReturn {
                 openAccessibilitySettings()
             }
+        }
+    }
+
+    /// What System Settings calls the page for this permission. macOS 27 renamed it twice.
+    private static var settingsPageName: String {
+        if #available(macOS 27.3, *) {
+            "System & App Protection Override"
+        } else if #available(macOS 27.0, *) {
+            "Device Control and Data Access"
+        } else {
+            "Accessibility"
         }
     }
 
