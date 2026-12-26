@@ -325,9 +325,6 @@ struct ClipboardPanel: View {
             expandedPreview = false
             displayLimit = 50
         }
-        .onAppear {
-            isSearchFocused = true
-        }
     }
 
     // MARK: - Segment Picker

@@ -1,4 +1,5 @@
 import AppKit
+import Carbon.HIToolbox
 import SwiftUI
 import SwiftData
 
@@ -11,7 +12,7 @@ final class PanelController {
     /// True while the notch panel is animating shut. It is still on screen but no longer in use.
     private var isClosing = false
     private var closeCount = 0
-    private var clickOutsideMonitors: [Any] = []
+    private var dismissMonitors: [Any] = []
     private var appActivationObserver: NSObjectProtocol?
     private let modelContainer: ModelContainer
     private let notchGeometry: (NSScreen) -> NotchGeometry?
@@ -33,7 +34,7 @@ final class PanelController {
     }
 
     deinit {
-        clickOutsideMonitors.forEach(NSEvent.removeMonitor)
+        dismissMonitors.forEach(NSEvent.removeMonitor)
         if let observer = appActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
         }
@@ -89,7 +90,17 @@ final class PanelController {
             }
         }
 
+        focusSearch()
         startDismissMonitoring()
+    }
+
+    /// Search is the first field in the panel. SwiftUI could only focus it a moment later, or not
+    /// at all while the notch panel is being laid out, and keys typed until then would be lost.
+    private func focusSearch() {
+        // A panel reopened in mid-close still has its focus.
+        guard let panel, panel.firstResponder === panel else { return }
+        panel.contentView?.layoutSubtreeIfNeeded()
+        panel.selectNextKeyView(nil)
     }
 
     func hidePanel() {
@@ -139,7 +150,14 @@ final class PanelController {
             }
             return event
         }
-        clickOutsideMonitors = [globalMonitor, localMonitor].compactMap { $0 }
+        // The panel's own Esc handling needs something inside it to have focus.
+        let escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == kVK_Escape, let self, let panel = self.panel,
+                  event.window === panel, !(panel.firstResponder is NSText) else { return event }
+            self.hidePanel()
+            return nil
+        }
+        dismissMonitors = [globalMonitor, localMonitor, escapeMonitor].compactMap { $0 }
 
         appActivationObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
@@ -151,8 +169,8 @@ final class PanelController {
     }
 
     private func stopDismissMonitoring() {
-        clickOutsideMonitors.forEach(NSEvent.removeMonitor)
-        clickOutsideMonitors = []
+        dismissMonitors.forEach(NSEvent.removeMonitor)
+        dismissMonitors = []
 
         if let observer = appActivationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(observer)
