@@ -6,16 +6,24 @@ import AppKit
 /// pasteboard changing while the mouse button is held down.
 final class DragMonitor {
     private let onStart: () -> Void
+    private let onMove: (NSPoint) -> Void
     private let onEnd: () -> Void
 
     private let pasteboard = NSPasteboard(name: .drag)
     private var eventMonitor: Any?
-    private var endTimer: Timer?
+    private var dragTimer: Timer?
     private var lastChangeCount = 0
+    private var lastLocation: NSPoint?
 
-    /// Both closures are called on the main thread. Every start is followed by exactly one end.
-    init(onStart: @escaping () -> Void, onEnd: @escaping () -> Void) {
+    /// The closures are called on the main thread. Every start is followed by exactly one end.
+    /// `onMove` gets the pointer's position on screen, once right after the start and then as it changes.
+    init(
+        onStart: @escaping () -> Void,
+        onMove: @escaping (NSPoint) -> Void,
+        onEnd: @escaping () -> Void
+    ) {
         self.onStart = onStart
+        self.onMove = onMove
         self.onEnd = onEnd
     }
 
@@ -44,34 +52,44 @@ final class DragMonitor {
     }
 
     private func checkForDrag() {
-        guard endTimer == nil else { return }
+        guard dragTimer == nil else { return }
 
         let changeCount = pasteboard.changeCount
         guard changeCount != lastChangeCount else { return }
         lastChangeCount = changeCount
 
         guard ShelfDrop.canRead(pasteboard) else { return }
-        watchForEnd()
         onStart()
+        followDrag()
     }
 
     /// The mouse-up that ends another app's drag often never reaches a global monitor,
-    /// so the button is polled instead, only while a drag is under way.
-    private func watchForEnd() {
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
-                self?.endDrag()
-            }
+    /// so the button and the pointer are polled instead, only while a drag is under way.
+    private func followDrag() {
+        let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkDrag() }
         }
         RunLoop.main.add(timer, forMode: .common)
-        endTimer = timer
+        dragTimer = timer
+        checkDrag()
+    }
+
+    private func checkDrag() {
+        guard NSEvent.pressedMouseButtons & 1 != 0 else {
+            endDrag()
+            return
+        }
+        let location = NSEvent.mouseLocation
+        guard location != lastLocation else { return }
+        lastLocation = location
+        onMove(location)
     }
 
     private func endDrag() {
-        guard let endTimer else { return }
-        endTimer.invalidate()
-        self.endTimer = nil
+        guard let dragTimer else { return }
+        dragTimer.invalidate()
+        self.dragTimer = nil
+        lastLocation = nil
         lastChangeCount = pasteboard.changeCount
         onEnd()
     }

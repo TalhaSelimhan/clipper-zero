@@ -6,6 +6,7 @@ final class ShelfPresentation {
     var phase = ShelfPhase.closed
     /// True while something is being dragged over the shelf.
     var isTargeted = false
+    var pull = ShelfPull.none
 }
 
 // MARK: - Shelf
@@ -24,7 +25,7 @@ struct ShelfView: View {
             shelf
                 .frame(width: geometry.openSize.width, height: geometry.openSize.height)
                 .modifier(ShelfMorphModifier(
-                    morph: ShelfMorph(phase: presentation.phase, holdsItems: !store.items.isEmpty),
+                    morph: ShelfMorph(phase: presentation.phase, holdsItems: !store.items.isEmpty, pull: presentation.pull),
                     geometry: geometry
                 ))
                 .accessibilityHidden(presentation.phase != .open)
@@ -169,26 +170,40 @@ private struct ShelfMorphModifier: ViewModifier, Animatable {
     var morph: ShelfMorph
     let geometry: ShelfGeometry
 
-    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
-        get { AnimatablePair(morph.openness, AnimatablePair(morph.swell, morph.count)) }
+    typealias Pair = AnimatablePair<CGFloat, CGFloat>
+
+    var animatableData: AnimatablePair<AnimatablePair<Pair, Pair>, AnimatablePair<Pair, Pair>> {
+        get {
+            let pull = morph.pull
+            return AnimatablePair(
+                AnimatablePair(Pair(morph.openness, morph.swell), Pair(morph.count, pull.strength)),
+                AnimatablePair(Pair(pull.anchor.x, pull.anchor.y), Pair(pull.direction.dx, pull.direction.dy))
+            )
+        }
         set {
+            let (phase, rest) = (newValue.first.first, newValue.first.second)
+            let (anchor, direction) = (newValue.second.first, newValue.second.second)
             morph = ShelfMorph(
-                openness: newValue.first,
-                swell: newValue.second.first,
-                count: newValue.second.second
+                openness: phase.first,
+                swell: phase.second,
+                count: rest.first,
+                pull: ShelfPull(
+                    anchor: CGPoint(x: anchor.first, y: anchor.second),
+                    direction: CGVector(dx: direction.first, dy: direction.second),
+                    strength: rest.second
+                )
             )
         }
     }
 
     func body(content: Content) -> some View {
-        let (shape, offset) = geometry.shape(for: morph)
-        let silhouette: OffsetShape<NotchShape> = shape.offset(x: offset)
+        let silhouette = geometry.shape(for: morph)
         // Content appears once the shape is large enough to hold it, and leaves first on the way back.
         let reveal = min(max((morph.openness - 0.2) / 0.6, 0), 1)
 
         content
             // Scales with the shape, so its sides are never cut off on the way.
-            .scaleEffect(shape.width / geometry.openSize.width, anchor: .top)
+            .scaleEffect(silhouette.notch.width / geometry.openSize.width, anchor: .top)
             .blur(radius: 10 * (1 - reveal))
             .opacity(reveal)
             .background(Color.black)

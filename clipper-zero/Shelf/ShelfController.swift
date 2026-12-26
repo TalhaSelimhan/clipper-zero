@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Runs the shelf: the notch swells when a drag starts anywhere, opens when the drag comes near,
-/// keeps what is dropped, and opens again when the pointer rests on it.
+/// Runs the shelf: the notch swells when a drag starts anywhere, stretches towards it as it
+/// approaches, opens when it comes near, keeps what is dropped, and opens again when the pointer rests on it.
 ///
 /// Only screens with a notch have a shelf.
 final class ShelfController {
@@ -18,6 +18,8 @@ final class ShelfController {
     private static let hoverDelay: TimeInterval = 0.15
     /// How long the pointer can be off the open shelf before it closes.
     private static let closeDelay: TimeInterval = 0.4
+    /// Restarted on every movement of the drag, so the notch trails it softly.
+    private static let pullAnimation: Animation = .spring(duration: 0.35, bounce: 0.3)
     /// Long enough for the animation into each phase to finish.
     private static func settleDelay(for phase: ShelfPhase) -> TimeInterval {
         phase == .closed ? 0.4 : 0.6
@@ -53,6 +55,7 @@ final class ShelfController {
 
         dragMonitor = DragMonitor(
             onStart: { [weak self] in self?.dragStarted() },
+            onMove: { [weak self] location in self?.dragMoved(to: location) },
             onEnd: { [weak self] in self?.dragEnded() }
         )
         applySetting()
@@ -93,6 +96,53 @@ final class ShelfController {
         }
     }
 
+    private func dragMoved(to location: NSPoint) {
+        guard isDragging, let geometry = window?.geometry else { return }
+
+        switch presentation.phase {
+        case .closed:
+            break
+        case .swollen where isNotchInUse():
+            pull(nil)
+        case .swollen where geometry.catchFrame.insetBy(dx: 0, dy: -1).contains(location):
+            // The window takes the drag from here on, now that it is open.
+            store.refresh()
+            show(.open)
+        case .swollen:
+            pull(geometry.pull(towards: location, holdsItems: holdsItems))
+        case .open:
+            // Normally the window reports the drag leaving. This is for a drag that passed by
+            // too quickly for the window to have noticed it at all.
+            if !presentation.isTargeted, !geometry.canvasFrame.contains(location) {
+                show(.swollen)
+            }
+        }
+    }
+
+    /// Stretches the notch towards the drag, or lets it ease back when there is nothing to reach for.
+    private func pull(_ pull: ShelfPull?) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+
+        guard let pull else {
+            release()
+            return
+        }
+        if presentation.pull.strength == 0 {
+            // Start on the side the drag is on, instead of sliding there from the last one.
+            presentation.pull = ShelfPull(anchor: pull.anchor, direction: pull.direction, strength: 0)
+        }
+        withAnimation(Self.pullAnimation) {
+            presentation.pull = pull
+        }
+    }
+
+    private func release() {
+        guard presentation.pull.strength != 0 else { return }
+        withAnimation(Self.pullAnimation) {
+            presentation.pull.strength = 0
+        }
+    }
+
     private func dragEnded() {
         isDragging = false
         switch presentation.phase {
@@ -105,8 +155,10 @@ final class ShelfController {
     private func dragEntered() {
         stopWatchingPointer()
         presentation.isTargeted = true
-        store.refresh()
-        show(.open)
+        if presentation.phase != .open {
+            store.refresh()
+            show(.open)
+        }
     }
 
     private func dragExited() {
@@ -207,6 +259,9 @@ final class ShelfController {
 
         // Make room before growing, and give it up only after shrinking.
         let target = window.geometry.windowFrame(for: phase, holdsItems: holdsItems)
+        // Only an open shelf takes the mouse while it moves. Until then, drags and clicks near
+        // the notch still reach whatever is underneath.
+        window.panel.ignoresMouseEvents = phase != .open
         let isOnScreen = window.panel.isVisible
         place(window, at: isOnScreen ? window.panel.frame.union(target) : target)
         if !isOnScreen {
@@ -219,6 +274,8 @@ final class ShelfController {
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         withAnimation(reduceMotion ? nil : isOpening ? NotchMotion.open : NotchMotion.close) {
             presentation.phase = phase
+            // Part of the same animation, so the stretch flows into the new shape.
+            presentation.pull.strength = 0
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay(for: phase)) { [weak self] in
@@ -227,6 +284,8 @@ final class ShelfController {
                 window.panel.orderOut(nil)
             } else {
                 self.place(window, at: window.geometry.windowFrame(for: phase, holdsItems: self.holdsItems))
+                // Closed, it has to notice the pointer arriving.
+                if phase == .closed { window.panel.ignoresMouseEvents = false }
             }
         }
     }
@@ -261,9 +320,6 @@ final class ShelfController {
 
         let panel = NotchPanel(contentRect: geometry.canvasFrame, acceptsKey: false)
         panel.contentView = container
-        // Setting this, even to its default, makes the window take drags over its transparent
-        // parts too. That is how a drag near the notch is noticed.
-        panel.ignoresMouseEvents = false
         return Window(panel: panel, content: content, geometry: geometry)
     }
 
@@ -275,6 +331,7 @@ final class ShelfController {
         window = nil
         isDragging = false
         presentation.isTargeted = false
+        presentation.pull = .none
         presentation.phase = .closed
 
         if holdsItems {

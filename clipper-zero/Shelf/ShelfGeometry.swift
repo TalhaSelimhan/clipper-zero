@@ -9,6 +9,7 @@ enum ShelfPhase {
 }
 
 /// How far along each part of the shelf's shape is, from 0 to 1. Springs can push these slightly past either end.
+/// Every value animates on its own, so a new phase carries on from whatever shape is on screen.
 struct ShelfMorph: Equatable {
     /// From the notch to the open shelf.
     var openness: CGFloat
@@ -16,18 +17,21 @@ struct ShelfMorph: Equatable {
     var swell: CGFloat
     /// Room for the item count beside the notch.
     var count: CGFloat
+    var pull: ShelfPull
 
-    init(openness: CGFloat, swell: CGFloat, count: CGFloat) {
+    init(openness: CGFloat, swell: CGFloat, count: CGFloat, pull: ShelfPull = .none) {
         self.openness = openness
         self.swell = swell
         self.count = count
+        self.pull = pull
     }
 
-    init(phase: ShelfPhase, holdsItems: Bool) {
+    init(phase: ShelfPhase, holdsItems: Bool, pull: ShelfPull = .none) {
         self.init(
             openness: phase == .open ? 1 : 0,
             swell: phase == .swollen ? 1 : 0,
-            count: holdsItems ? 1 : 0
+            count: holdsItems ? 1 : 0,
+            pull: pull
         )
     }
 }
@@ -43,6 +47,8 @@ struct ShelfGeometry: Equatable {
     private static let swell = CGSize(width: 12, height: 6)
     /// How near a drag has to come, on each side and below, before the shelf opens.
     private static let catchDistance = CGSize(width: 60, height: 24)
+    /// How far outside that area a drag starts to pull on the notch.
+    private static let pullRange: CGFloat = 220
     /// Transparent space around the open shelf for its shadow, flared corners and spring overshoot.
     private static let margin = CGSize(width: 56, height: 48)
 
@@ -52,8 +58,8 @@ struct ShelfGeometry: Equatable {
         CGSize(width: Self.contentSize.width, height: notch.notchSize.height + Self.contentSize.height)
     }
 
-    /// The black shape around the notch, and how far its center sits to the right of the notch's.
-    func shape(for morph: ShelfMorph) -> (shape: NotchShape, offset: CGFloat) {
+    /// The black shape around the notch.
+    func shape(for morph: ShelfMorph) -> ShelfShape {
         // Springs may undershoot, but nothing should ever get smaller than the notch.
         let swell = max(morph.swell, 0)
         let count = max(morph.count, 0) * Self.countWidth
@@ -69,21 +75,59 @@ struct ShelfGeometry: Equatable {
         )
         // The count sits on the right of the notch only. The open shelf is centered.
         let offset = count / 2 * (1 - min(max(morph.openness, 0), 1))
-        return (shape, offset)
-    }
-
-    func visibleFrame(for phase: ShelfPhase, holdsItems: Bool) -> NSRect {
-        let (shape, offset) = shape(for: ShelfMorph(phase: phase, holdsItems: holdsItems))
-        return NSRect(
-            x: notch.notchFrame.midX + offset - shape.width / 2,
-            y: notch.notchFrame.maxY - shape.height,
-            width: shape.width,
-            height: shape.height
+        return ShelfShape(
+            notch: shape,
+            offset: offset,
+            anchor: morph.pull.anchor,
+            direction: morph.pull.direction,
+            strength: morph.pull.strength
         )
     }
 
-    /// The area the window covers. It takes every click inside it, so it is kept as small as
-    /// each phase allows: the shelf must not block the menu bar while it is closed.
+    func visibleFrame(for phase: ShelfPhase, holdsItems: Bool) -> NSRect {
+        let shape = shape(for: ShelfMorph(phase: phase, holdsItems: holdsItems))
+        return NSRect(
+            x: notch.notchFrame.midX + shape.offset - shape.notch.width / 2,
+            y: notch.notchFrame.maxY - shape.notch.height,
+            width: shape.notch.width,
+            height: shape.notch.height
+        )
+    }
+
+    /// The shelf opens when a drag enters this area.
+    var catchFrame: NSRect {
+        expand(notch.notchFrame, by: Self.catchDistance)
+    }
+
+    /// The pull of a drag at `location`, or nil when it is too far away to have any.
+    func pull(towards location: NSPoint, holdsItems: Bool) -> ShelfPull? {
+        let distanceToCatch = offset(from: nearestPoint(to: location, in: catchFrame), to: location).length
+        guard distanceToCatch < Self.pullRange else { return nil }
+
+        let anchor = nearestPoint(to: location, in: visibleFrame(for: .swollen, holdsItems: holdsItems))
+        let (direction, distance) = offset(from: anchor, to: location)
+        guard distance > 0 else { return nil }
+
+        // Squared, so the notch barely reacts at first and reaches out as the drag gets close.
+        let closeness = 1 - distanceToCatch / Self.pullRange
+        return ShelfPull(
+            anchor: CGPoint(x: anchor.x - notch.notchFrame.midX, y: notch.notchFrame.maxY - anchor.y),
+            direction: CGVector(dx: direction.dx / distance, dy: -direction.dy / distance),
+            strength: closeness * closeness
+        )
+    }
+
+    private func nearestPoint(to point: NSPoint, in frame: NSRect) -> NSPoint {
+        NSPoint(x: min(max(point.x, frame.minX), frame.maxX), y: min(max(point.y, frame.minY), frame.maxY))
+    }
+
+    private func offset(from start: NSPoint, to end: NSPoint) -> (vector: CGVector, length: CGFloat) {
+        let vector = CGVector(dx: end.x - start.x, dy: end.y - start.y)
+        return (vector, hypot(vector.dx, vector.dy))
+    }
+
+    /// The area the window covers. A closed shelf's window takes every click inside it, so it is
+    /// no larger than what is visible and doesn't block the menu bar.
     func windowFrame(for phase: ShelfPhase, holdsItems: Bool) -> NSRect {
         switch phase {
         case .closed:
@@ -92,8 +136,7 @@ struct ShelfGeometry: Equatable {
                 visibleFrame(for: .closed, holdsItems: holdsItems),
                 by: CGSize(width: (notch.notchSize.height * 0.25).rounded(.up), height: 0)
             )
-        case .swollen: expand(notch.notchFrame, by: Self.catchDistance)
-        case .open: canvasFrame
+        case .swollen, .open: canvasFrame
         }
     }
 
