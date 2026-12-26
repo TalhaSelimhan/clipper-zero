@@ -45,14 +45,8 @@ final class NotchPanel: NSPanel {
     func releaseFocus() {
         acceptsKey = false
         ignoresMouseEvents = true
-        guard isKeyWindow else { return }
-
-        // Only ordering out a key window returns focus to the previous app, and doing that to
-        // this panel would make it blink. An invisible panel takes focus and leaves instead.
-        let handoff = NotchPanel(contentRect: NSRect(origin: frame.origin, size: CGSize(width: 1, height: 1)))
-        handoff.alphaValue = 0
-        handoff.ignoresMouseEvents = true
-        handoff.makeKeyAndOrderFront(nil)
-        handoff.orderOut(nil)
+        // Doesn't show on screen, because `animationBehavior` is off.
+        orderOut(nil)
+        orderFrontRegardless()
     }
 }
