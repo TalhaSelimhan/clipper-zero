@@ -157,7 +157,7 @@
 
         <TabItem Header="About">
             <StackPanel HorizontalAlignment="Center" Margin="0,40">
-                <Image Source="/ClipperZero;component/Assets/app.ico" Width="72" Height="72" />
+                <Image Source="/ClipperZero;component/Assets/app.png" Width="72" Height="72" />
                 <TextBlock Style="{StaticResource Label}" Text="Clipper Zero" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
                 <TextBlock Style="{StaticResource Caption}" Text="A lightweight clipboard manager for Windows" HorizontalAlignment="Center" />
                 <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,16" />

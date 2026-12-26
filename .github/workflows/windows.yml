@@ -42,18 +42,6 @@ jobs:
           CLIPPERZERO_SCREENSHOTS: ${{ runner.temp }}\screenshots
         run: dotnet test tests/ClipperZero.App.Tests -c Release --no-build --logger "console;verbosity=normal"
 
-      - name: TEMPORARY show screenshots in the log
-        if: always()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Drawing
-          Get-ChildItem "$env:RUNNER_TEMP\screenshots\*.png" | ForEach-Object {
-            $image = [System.Drawing.Image]::FromFile($_.FullName)
-            $stream = [System.IO.MemoryStream]::new()
-            $image.Save($stream, [System.Drawing.Imaging.ImageFormat]::Jpeg)
-            "SHOT $($_.BaseName) $([Convert]::ToBase64String($stream.ToArray()))"
-          }
-
       - name: Publish
         run: >
           dotnet publish src/ClipperZero.App -c Release -r win-x64 --self-contained -o ${{ runner.temp }}\publish
@@ -76,8 +64,16 @@ jobs:
           $second = Start-Process $exe -PassThru
           if (-not $second.WaitForExit(15000)) { throw 'A second start kept running next to the first one.' }
           Start-Sleep 2
-          $app.Refresh()
-          if ($app.HasExited -or $app.MainWindowTitle -ne 'Clipper Zero') { throw 'The second start did not open the panel of the first one.' }
+          # The panel is not in the taskbar, so Windows does not report it as the main window of the process.
+          Add-Type -Namespace Native -Name User32 -MemberDefinition @'
+          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr className, string title);
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+          '@
+          $panel = [Native.User32]::FindWindow([IntPtr]::Zero, 'Clipper Zero')
+          if ($app.HasExited -or -not [Native.User32]::IsWindowVisible($panel)) {
+            Get-Content "$env:CLIPPERZERO_DATA_DIR\log.txt" -ErrorAction Ignore
+            throw "The second start did not open the panel of the first one (window $panel, exited $($app.HasExited))."
+          }
           Stop-Process $app
           "Size: {0:N0} MB" -f ((Get-Item $exe).Length / 1MB)
 
