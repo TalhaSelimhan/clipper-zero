@@ -1,0 +1,282 @@
+import AppKit
+import SwiftUI
+
+/// Runs the shelf: the notch swells when a drag starts anywhere, opens when the drag comes near,
+/// keeps what is dropped, and opens again when the pointer rests on it.
+///
+/// Only screens with a notch have a shelf.
+final class ShelfController {
+    static let enabledKey = "shelfEnabled"
+
+    private struct Window {
+        let panel: NotchPanel
+        let content: ShelfHostingView
+        let geometry: ShelfGeometry
+    }
+
+    /// How long the pointer has to rest on the notch before the shelf opens.
+    private static let hoverDelay: TimeInterval = 0.15
+    /// How long the pointer can be off the open shelf before it closes.
+    private static let closeDelay: TimeInterval = 0.4
+    /// Long enough for the slowest animation to finish.
+    private static let settleDelay: TimeInterval = 0.6
+
+    private let store: ShelfStore
+    private let presentation = ShelfPresentation()
+    private let isNotchInUse: () -> Bool
+
+    private var dragMonitor: DragMonitor?
+    private var window: Window?
+    private var isDragging = false
+    private var transitionCount = 0
+    private var pointerTimer: Timer?
+    private var pointerLeftAt: Date?
+    private var wasEnabled = false
+    private var observers: [any NSObjectProtocol] = []
+
+    private var isEnabled: Bool {
+        UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true
+    }
+
+    private var holdsItems: Bool { !store.items.isEmpty }
+
+    /// `isNotchInUse` tells whether the clipboard panel is open, which the shelf must stay out of the way of.
+    init(store: ShelfStore = ShelfStore(), isNotchInUse: @escaping () -> Bool) {
+        self.store = store
+        self.isNotchInUse = isNotchInUse
+    }
+
+    func start() {
+        guard dragMonitor == nil else { return }
+
+        dragMonitor = DragMonitor(
+            onStart: { [weak self] in self?.dragStarted() },
+            onEnd: { [weak self] in self?.dragEnded() }
+        )
+        applySetting()
+
+        observers = [
+            NotificationCenter.default.addObserver(
+                forName: UserDefaults.didChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.applySetting() }
+            },
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.rebuildWindow() }
+            },
+        ]
+    }
+
+    private func applySetting() {
+        guard isEnabled != wasEnabled else { return }
+        wasEnabled = isEnabled
+
+        if isEnabled {
+            dragMonitor?.start()
+        } else {
+            dragMonitor?.stop()
+        }
+        rebuildWindow()
+    }
+
+    // MARK: - Drags from other apps
+
+    private func dragStarted() {
+        guard !isNotchInUse() else { return }
+        isDragging = true
+        if presentation.phase == .closed {
+            show(.swollen)
+        }
+    }
+
+    private func dragEnded() {
+        isDragging = false
+        switch presentation.phase {
+        case .closed: break
+        case .swollen: show(.closed)
+        case .open: watchPointer()
+        }
+    }
+
+    private func dragEntered() {
+        stopWatchingPointer()
+        presentation.isTargeted = true
+        store.refresh()
+        show(.open)
+    }
+
+    private func dragExited() {
+        show(isDragging ? .swollen : .closed)
+    }
+
+    private func keep(_ drops: [ShelfDrop]) -> Bool {
+        let kept = withAnimation(.easeOut(duration: 0.2)) {
+            store.add(drops)
+        }
+        presentation.isTargeted = false
+        // The pointer is still over the shelf, so it stays open until the pointer leaves.
+        watchPointer()
+        return kept
+    }
+
+    // MARK: - Pointer
+
+    private func pointerEntered() {
+        guard canOpenOnHover else { return }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.hoverDelay) { [weak self] in
+            guard let self, self.canOpenOnHover, self.isPointerOverShelf else { return }
+            self.store.refresh()
+            self.show(.open)
+            self.watchPointer()
+        }
+    }
+
+    private var canOpenOnHover: Bool {
+        presentation.phase == .closed && holdsItems && NSEvent.pressedMouseButtons == 0 && !isNotchInUse()
+    }
+
+    private var isPointerOverShelf: Bool {
+        guard let geometry = window?.geometry else { return false }
+        return geometry.visibleFrame(for: presentation.phase, holdsItems: holdsItems)
+            // The pointer can sit exactly on the screen's top edge, which `contains` leaves out.
+            .insetBy(dx: -4, dy: -4)
+            .contains(NSEvent.mouseLocation)
+    }
+
+    /// Closes the shelf once the pointer has been off it for a moment. Polled, because resizing
+    /// the window under the pointer makes its enter and exit events unreliable.
+    private func watchPointer() {
+        stopWatchingPointer()
+
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkPointer() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pointerTimer = timer
+    }
+
+    private func stopWatchingPointer() {
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+        pointerLeftAt = nil
+    }
+
+    private func checkPointer() {
+        guard !isPointerOverShelf else {
+            pointerLeftAt = nil
+            return
+        }
+        guard let pointerLeftAt else {
+            self.pointerLeftAt = Date()
+            return
+        }
+        if Date().timeIntervalSince(pointerLeftAt) >= Self.closeDelay {
+            show(.closed)
+        }
+    }
+
+    // MARK: - Items
+
+    private func itemDelivered(_ id: ShelfItem.ID) {
+        withAnimation(.easeOut(duration: 0.2)) {
+            store.remove(id)
+        }
+        // The shelf usually closed while the item was on its way. Hide it if that was the last one.
+        if presentation.phase == .closed {
+            show(.closed)
+        }
+    }
+
+    // MARK: - Window
+
+    private func show(_ phase: ShelfPhase) {
+        guard isEnabled, let window = window ?? makeWindow() else { return }
+        self.window = window
+
+        if phase != .open {
+            stopWatchingPointer()
+            presentation.isTargeted = false
+        }
+        transitionCount += 1
+        let thisTransition = transitionCount
+
+        // Make room before growing, and give it up only after shrinking.
+        let target = window.geometry.windowFrame(for: phase, holdsItems: holdsItems)
+        let isOnScreen = window.panel.isVisible
+        place(window, at: isOnScreen ? window.panel.frame.union(target) : target)
+        if !isOnScreen {
+            window.panel.orderFrontRegardless()
+            // Lay out the closed state first, so there is something to animate from.
+            window.content.layoutSubtreeIfNeeded()
+        }
+
+        let isOpening = phase != .closed
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(reduceMotion ? nil : isOpening ? NotchMotion.open : NotchMotion.close) {
+            presentation.phase = phase
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
+            guard let self, self.transitionCount == thisTransition, let window = self.window else { return }
+            if phase == .closed && !self.holdsItems {
+                window.panel.orderOut(nil)
+            } else {
+                self.place(window, at: window.geometry.windowFrame(for: phase, holdsItems: self.holdsItems))
+            }
+        }
+    }
+
+    private func place(_ window: Window, at frame: NSRect) {
+        let canvas = window.geometry.canvasFrame
+        window.panel.setFrame(frame, display: true)
+        window.content.setFrameOrigin(NSPoint(x: canvas.minX - frame.minX, y: canvas.minY - frame.minY))
+    }
+
+    private func makeWindow() -> Window? {
+        guard let notch = NSScreen.screens.lazy.compactMap({ NotchGeometry(screen: $0) }).first else { return nil }
+        let geometry = ShelfGeometry(notch: notch)
+
+        let content = ShelfHostingView(rootView: ShelfView(
+            presentation: presentation,
+            store: store,
+            geometry: geometry,
+            onDelivered: { [weak self] id in self?.itemDelivered(id) }
+        ))
+        // The window covers the notch on purpose, so its safe area must not push content down.
+        content.safeAreaRegions = []
+        content.sizingOptions = []
+        content.frame = NSRect(origin: .zero, size: geometry.canvasFrame.size)
+
+        let container = ShelfContainerView(frame: NSRect(origin: .zero, size: geometry.canvasFrame.size))
+        container.onPointerEntered = { [weak self] in self?.pointerEntered() }
+        container.onDragEntered = { [weak self] in self?.dragEntered() }
+        container.onDragExited = { [weak self] in self?.dragExited() }
+        container.onDrop = { [weak self] drops in self?.keep(drops) ?? false }
+        container.addSubview(content)
+
+        let panel = NotchPanel(contentRect: geometry.canvasFrame, acceptsKey: false)
+        panel.contentView = container
+        // Setting this, even to its default, makes the window take drags over its transparent
+        // parts too. That is how a drag near the notch is noticed.
+        panel.ignoresMouseEvents = false
+        return Window(panel: panel, content: content, geometry: geometry)
+    }
+
+    /// Starts over after the screens or the setting changed.
+    private func rebuildWindow() {
+        stopWatchingPointer()
+        transitionCount += 1
+        window?.panel.orderOut(nil)
+        window = nil
+        isDragging = false
+        presentation.isTargeted = false
+        presentation.phase = .closed
+
+        if holdsItems {
+            show(.closed)
+        }
+    }
+}

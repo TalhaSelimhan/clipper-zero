@@ -10,6 +10,7 @@ struct GeneralSettingsTab: View {
     @AppStorage("playSoundOnCopy") private var playSoundOnCopy = false
     @AppStorage("autoDetectSensitive") private var autoDetectSensitive = true
     @AppStorage(PanelController.openFromNotchKey) private var openFromNotch = true
+    @AppStorage(ShelfController.enabledKey) private var shelfEnabled = true
     @AppStorage("secureItemTTL") private var secureItemTTL = 86400
 
     var body: some View {
@@ -36,6 +37,7 @@ struct GeneralSettingsTab: View {
             if NSScreen.screens.contains(where: { NotchGeometry(screen: $0) != nil }) {
                 Section("Panel") {
                     Toggle("Open from the notch", isOn: $openFromNotch)
+                    Toggle("Keep files and links dragged to the notch", isOn: $shelfEnabled)
                 }
             }
 

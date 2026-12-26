@@ -2,9 +2,11 @@ import AppKit
 
 /// A borderless panel that can cover the menu bar and notch.
 final class NotchPanel: NSPanel {
-    private var acceptsKey = true
+    private var acceptsKey: Bool
 
-    init(contentRect: NSRect) {
+    /// Pass false for `acceptsKey` when the panel must never take keyboard focus from the app in use.
+    init(contentRect: NSRect, acceptsKey: Bool = true) {
+        self.acceptsKey = acceptsKey
         super.init(
             contentRect: contentRect,
             styleMask: [.nonactivatingPanel, .borderless],
