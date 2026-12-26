@@ -7,6 +7,7 @@ final class ShelfPresentation {
     /// True while something is being dragged over the shelf.
     var isTargeted = false
     var pull = ShelfPull.none
+    var jelly = ShelfJelly.still
 }
 
 // MARK: - Shelf
@@ -24,10 +25,7 @@ struct ShelfView: View {
             // Always present, because a tile has to outlive the drag that started from it.
             shelf
                 .frame(width: geometry.openSize.width, height: geometry.openSize.height)
-                .modifier(ShelfMorphModifier(
-                    morph: ShelfMorph(phase: presentation.phase, holdsItems: !store.items.isEmpty, pull: presentation.pull),
-                    geometry: geometry
-                ))
+                .modifier(ShelfMotionModifier(presentation: presentation, store: store, geometry: geometry))
                 .accessibilityHidden(presentation.phase != .open)
 
             count
@@ -165,9 +163,36 @@ private struct ShelfTile: View {
 
 // MARK: - Morph
 
+/// Reads everything that changes while something is being dragged. It is separate from the view,
+/// so that following a drag doesn't rebuild the shelf's items 60 times a second.
+private struct ShelfMotionModifier: ViewModifier {
+    let presentation: ShelfPresentation
+    let store: ShelfStore
+    let geometry: ShelfGeometry
+
+    func body(content: Content) -> some View {
+        let morph = ShelfMorph(
+            phase: presentation.phase,
+            holdsItems: !store.items.isEmpty,
+            pull: presentation.pull
+        )
+        let jelly = presentation.jelly
+
+        TimelineView(.animation(paused: jelly == .still)) { timeline in
+            content.modifier(ShelfMorphModifier(
+                morph: morph,
+                wobble: jelly.wobble(at: timeline.date.timeIntervalSinceReferenceDate),
+                geometry: geometry
+            ))
+        }
+    }
+}
+
 /// Draws its content inside the black notch shape and animates between the shelf's phases.
 private struct ShelfMorphModifier: ViewModifier, Animatable {
     var morph: ShelfMorph
+    /// Not part of `animatableData`, because it already changes smoothly on its own.
+    let wobble: ShelfWobble
     let geometry: ShelfGeometry
 
     typealias Pair = AnimatablePair<CGFloat, CGFloat>
@@ -197,7 +222,7 @@ private struct ShelfMorphModifier: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View {
-        let silhouette = geometry.shape(for: morph)
+        let silhouette = geometry.shape(for: morph, wobble: wobble)
         // Content appears once the shape is large enough to hold it, and leaves first on the way back.
         let reveal = min(max((morph.openness - 0.2) / 0.6, 0), 1)
 

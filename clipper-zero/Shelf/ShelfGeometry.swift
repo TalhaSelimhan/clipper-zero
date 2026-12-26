@@ -44,11 +44,11 @@ struct ShelfGeometry: Equatable {
     static let countWidth: CGFloat = 30
 
     /// How much the notch grows on each side, and downwards, while something is being dragged.
-    private static let swell = CGSize(width: 12, height: 6)
+    private static let swell = CGSize(width: 20, height: 11)
     /// How near a drag has to come, on each side and below, before the shelf opens.
-    private static let catchDistance = CGSize(width: 60, height: 24)
+    private static let catchDistance = CGSize(width: 68, height: 30)
     /// How far outside that area a drag starts to pull on the notch.
-    private static let pullRange: CGFloat = 220
+    private static let pullRange: CGFloat = 290
     /// Transparent space around the open shelf for its shadow, flared corners and spring overshoot.
     private static let margin = CGSize(width: 56, height: 48)
 
@@ -59,7 +59,7 @@ struct ShelfGeometry: Equatable {
     }
 
     /// The black shape around the notch.
-    func shape(for morph: ShelfMorph) -> ShelfShape {
+    func shape(for morph: ShelfMorph, wobble: ShelfWobble = .none) -> ShelfShape {
         // Springs may undershoot, but nothing should ever get smaller than the notch.
         let swell = max(morph.swell, 0)
         let count = max(morph.count, 0) * Self.countWidth
@@ -80,7 +80,10 @@ struct ShelfGeometry: Equatable {
             offset: offset,
             anchor: morph.pull.anchor,
             direction: morph.pull.direction,
-            strength: morph.pull.strength
+            strength: morph.pull.strength,
+            // Only the swollen notch is large enough to wobble without uncovering the real one.
+            sway: wobble.sway * min(swell, 1),
+            ripple: wobble.ripple * min(swell, 1)
         )
     }
 

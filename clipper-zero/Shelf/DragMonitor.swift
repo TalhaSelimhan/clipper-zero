@@ -13,10 +13,9 @@ final class DragMonitor {
     private var eventMonitor: Any?
     private var dragTimer: Timer?
     private var lastChangeCount = 0
-    private var lastLocation: NSPoint?
 
     /// The closures are called on the main thread. Every start is followed by exactly one end.
-    /// `onMove` gets the pointer's position on screen, once right after the start and then as it changes.
+    /// `onMove` gets the pointer's position on screen 60 times a second, also while it is still.
     init(
         onStart: @escaping () -> Void,
         onMove: @escaping (NSPoint) -> Void,
@@ -79,17 +78,13 @@ final class DragMonitor {
             endDrag()
             return
         }
-        let location = NSEvent.mouseLocation
-        guard location != lastLocation else { return }
-        lastLocation = location
-        onMove(location)
+        onMove(NSEvent.mouseLocation)
     }
 
     private func endDrag() {
         guard let dragTimer else { return }
         dragTimer.invalidate()
         self.dragTimer = nil
-        lastLocation = nil
         lastChangeCount = pasteboard.changeCount
         onEnd()
     }

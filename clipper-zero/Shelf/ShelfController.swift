@@ -32,6 +32,7 @@ final class ShelfController {
     private var dragMonitor: DragMonitor?
     private var window: Window?
     private var isDragging = false
+    private var dragSpeed = DragSpeed()
     private var transitionCount = 0
     private var pointerTimer: Timer?
     private var pointerLeftAt: Date?
@@ -91,6 +92,7 @@ final class ShelfController {
     private func dragStarted() {
         guard !isNotchInUse() else { return }
         isDragging = true
+        dragSpeed = DragSpeed()
         if presentation.phase == .closed {
             show(.swollen)
         }
@@ -98,6 +100,8 @@ final class ShelfController {
 
     private func dragMoved(to location: NSPoint) {
         guard isDragging, let geometry = window?.geometry else { return }
+        let now = Date().timeIntervalSinceReferenceDate
+        let speed = dragSpeed.update(x: location.x, at: now)
 
         switch presentation.phase {
         case .closed:
@@ -109,7 +113,9 @@ final class ShelfController {
             store.refresh()
             show(.open)
         case .swollen:
-            pull(geometry.pull(towards: location, holdsItems: holdsItems))
+            let newPull = geometry.pull(towards: location, holdsItems: holdsItems)
+            pull(newPull)
+            wobble(speed, closeness: (newPull?.strength ?? 0).squareRoot(), at: now)
         case .open:
             // Normally the window reports the drag leaving. This is for a drag that passed by
             // too quickly for the window to have noticed it at all.
@@ -127,12 +133,25 @@ final class ShelfController {
             release()
             return
         }
+        guard pull != presentation.pull else { return }
         if presentation.pull.strength == 0 {
             // Start on the side the drag is on, instead of sliding there from the last one.
             presentation.pull = ShelfPull(anchor: pull.anchor, direction: pull.direction, strength: 0)
         }
         withAnimation(Self.pullAnimation) {
             presentation.pull = pull
+        }
+    }
+
+    /// Lets the notch wobble along with the drag's sideways speed, more the closer the drag is.
+    private func wobble(_ speed: (sway: CGFloat, ripple: CGFloat), closeness: CGFloat, at time: TimeInterval) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+
+        var jelly = presentation.jelly
+        jelly.follow(sway: speed.sway * closeness, ripple: speed.ripple * closeness, at: time)
+        // A drag that is held still must not keep the shelf redrawing.
+        if jelly != presentation.jelly {
+            presentation.jelly = jelly
         }
     }
 
@@ -280,6 +299,8 @@ final class ShelfController {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay(for: phase)) { [weak self] in
             guard let self, self.transitionCount == thisTransition, let window = self.window else { return }
+            // Any wobble left over has faded together with the swell by now.
+            if phase != .swollen { self.presentation.jelly = .still }
             if phase == .closed && !self.holdsItems {
                 window.panel.orderOut(nil)
             } else {
@@ -332,6 +353,7 @@ final class ShelfController {
         isDragging = false
         presentation.isTargeted = false
         presentation.pull = .none
+        presentation.jelly = .still
         presentation.phase = .closed
 
         if holdsItems {
