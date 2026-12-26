@@ -23,8 +23,8 @@ nonisolated struct ShelfShape: Shape {
     private static let step: CGFloat = 2
     /// The most the wobble can bend the shape. Less than the swollen notch adds on each side and
     /// below, so the wobble never uncovers the real notch.
-    private static let maxSway: CGFloat = 16
-    private static let maxRipple: CGFloat = 8
+    static let maxSway: CGFloat = 16
+    static let maxRipple: CGFloat = 8
 
     var notch: NotchShape
     var offset: CGFloat
@@ -92,13 +92,13 @@ nonisolated struct ShelfShape: Shape {
         let across = min(max((point.x - rect.midX - offset) / max(notch.width, 1), -0.5), 0.5)
 
         return CGPoint(
-            x: stretched.x + Self.limit(sway, to: Self.maxSway) * min(hang, 1.5),
-            y: stretched.y + Self.limit(ripple, to: Self.maxRipple) * min(hang, 1) * sin(2 * .pi * across)
+            x: stretched.x + sway * min(hang, 1.5),
+            y: stretched.y + ripple * min(hang, 1) * sin(2 * .pi * across)
         )
     }
 
     /// Flattens out towards the limit instead of stopping there abruptly.
-    private static func limit(_ value: CGFloat, to limit: CGFloat) -> CGFloat {
+    static func limit(_ value: CGFloat, to limit: CGFloat) -> CGFloat {
         limit * tanh(value / limit)
     }
 

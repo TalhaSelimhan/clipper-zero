@@ -82,8 +82,9 @@ struct ShelfGeometry: Equatable {
             direction: morph.pull.direction,
             strength: morph.pull.strength,
             // Only the swollen notch is large enough to wobble without uncovering the real one.
-            sway: wobble.sway * min(swell, 1),
-            ripple: wobble.ripple * min(swell, 1)
+            // Limited first, so that a hard shake can't outrun a swell that is still growing.
+            sway: ShelfShape.limit(wobble.sway, to: ShelfShape.maxSway) * min(swell, 1),
+            ripple: ShelfShape.limit(wobble.ripple, to: ShelfShape.maxRipple) * min(swell, 1)
         )
     }
 

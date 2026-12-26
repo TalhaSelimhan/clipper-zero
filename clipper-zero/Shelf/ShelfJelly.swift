@@ -21,8 +21,8 @@ struct ShelfJelly: Equatable {
     private static let sway: CGFloat = 14
     private static let ripple: CGFloat = 7
 
-    private var swaySpring = JellySpring(period: 0.24, damping: 0.3)
-    private var rippleSpring = JellySpring(period: 0.18, damping: 0.25)
+    private var swaySpring = JellySpring(period: 0.28, damping: 0.2)
+    private var rippleSpring = JellySpring(period: 0.21, damping: 0.17)
 
     /// `sway` and `ripple` are how hard the drag pulls on each, from -1 (left) to 1 (right).
     mutating func follow(sway: CGFloat, ripple: CGFloat, at time: TimeInterval) {
@@ -87,7 +87,7 @@ private struct JellySpring: Equatable {
 /// Works out how hard a drag pulls on the jelly from where it is over time.
 struct DragSpeed {
     /// The sideways speed, in points per second, at which the pull is half as strong as it can get.
-    private static let halfwaySpeed: CGFloat = 600
+    private static let halfwaySpeed: CGFloat = 400
 
     private var last: (x: CGFloat, time: TimeInterval)?
     private var speed: CGFloat = 0
