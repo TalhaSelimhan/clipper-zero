@@ -359,7 +359,8 @@ final class ShelfController {
 
     private func place(_ window: Window, at frame: NSRect) {
         let canvas = window.geometry.canvasFrame
-        window.panel.setFrame(frame, display: true)
+        // Not drawn until the shelf is back in its place inside the resized window.
+        window.panel.setFrame(frame, display: false)
         window.content.setFrameOrigin(NSPoint(x: canvas.minX - frame.minX, y: canvas.minY - frame.minY))
     }
 
