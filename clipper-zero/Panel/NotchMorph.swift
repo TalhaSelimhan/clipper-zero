@@ -8,9 +8,10 @@ final class NotchPresentation {
 }
 
 enum NotchMotion {
-    static let open: Animation = .spring(duration: 0.45, bounce: 0.24)
+    // Settles in under 400 ms, bounce included.
+    static let open: Animation = .spring(duration: 0.3, bounce: 0.2)
     // The slight bounce makes it reach the notch at speed instead of creeping the last few points.
-    static let close: Animation = .spring(duration: 0.36, bounce: 0.15)
+    static let close: Animation = .spring(duration: 0.32, bounce: 0.15)
 }
 
 // MARK: - Shape
