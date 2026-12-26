@@ -21,6 +21,7 @@ final class NotchPanel: NSPanel {
         hasShadow = false // The shadow is drawn in SwiftUI so it follows the morph
         appearance = NSAppearance(named: .darkAqua)
         isReleasedWhenClosed = false
+        animationBehavior = .none // The system's own window fade would show as a flicker
         becomesKeyOnlyIfNeeded = false
     }
 
@@ -44,7 +45,14 @@ final class NotchPanel: NSPanel {
     func releaseFocus() {
         acceptsKey = false
         ignoresMouseEvents = true
-        orderOut(nil)
-        orderFrontRegardless()
+        guard isKeyWindow else { return }
+
+        // Only ordering out a key window returns focus to the previous app, and doing that to
+        // this panel would make it blink. An invisible panel takes focus and leaves instead.
+        let handoff = NotchPanel(contentRect: NSRect(origin: frame.origin, size: CGSize(width: 1, height: 1)))
+        handoff.alphaValue = 0
+        handoff.ignoresMouseEvents = true
+        handoff.makeKeyAndOrderFront(nil)
+        handoff.orderOut(nil)
     }
 }
