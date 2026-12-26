@@ -1,5 +1,7 @@
-import Foundation
+import AppKit
 import Observation
+import QuickLookThumbnailing
+import UniformTypeIdentifiers
 import os
 
 /// The items on the shelf, newest first.
@@ -13,18 +15,39 @@ final class ShelfStore {
     /// Where each file is now. A file item without an entry here can't be found.
     private(set) var fileURLs: [ShelfItem.ID: URL] = [:]
 
+    /// A small picture of what is in each file. Files without one, such as folders, show their icon.
+    private(set) var previews: [ShelfItem.ID: NSImage] = [:]
+
+    static let previewSize = CGSize(width: 84, height: 60)
+
     private let storageURL: URL
-    /// Holds the shelf's own copies of temporary files, each in a folder named after its item.
-    private let copiesURL: URL
+    /// Holds what the shelf makes itself, named after the item it belongs to: a folder with a copy
+    /// of a temporary file, and a preview image.
+    private let ownFilesURL: URL
     private static let logger = Logger(subsystem: "com.talhaselimhan.Clipper-Zero", category: "ShelfStore")
 
     init(storageURL: URL = URL.applicationSupportDirectory.appending(path: "ClipperZeroShelf.json")) {
         self.storageURL = storageURL
-        copiesURL = storageURL.deletingPathExtension()
+        ownFilesURL = storageURL.deletingPathExtension()
         load()
     }
 
     // MARK: - Reading
+
+    /// The items as they were dropped, with files that arrived together in one group.
+    var groups: [ShelfGroup] {
+        var groups: [ShelfGroup] = []
+        for item in items {
+            let id = item.dropID ?? item.id
+            // Items of one drop are always next to each other.
+            if groups.last?.id == id {
+                groups[groups.count - 1].items.append(item)
+            } else {
+                groups.append(ShelfGroup(id: id, items: [item]))
+            }
+        }
+        return groups
+    }
 
     /// What to hand over when the item is dragged out, or nil if its file can't be found.
     func url(for item: ShelfItem) -> URL? {
@@ -56,79 +79,71 @@ final class ShelfStore {
 
     // MARK: - Changing
 
-    /// Adds what was dropped. Anything already on the shelf moves to the front instead of appearing twice.
+    /// Adds what was dropped, also if the same file is already on the shelf.
     /// Returns false if nothing could be kept.
     @discardableResult
     func add(_ drops: [ShelfDrop]) -> Bool {
-        var added: [ShelfItem] = []
-
-        for drop in drops {
-            if let index = items.firstIndex(where: { holds(drop, $0) }) {
-                added.append(items.remove(at: index))
-            } else if !added.contains(where: { holds(drop, $0) }), let item = makeItem(from: drop) {
-                added.append(item)
-            }
-        }
-
+        let dropID = drops.count > 1 ? UUID() : nil
+        let added = drops.compactMap { makeItem(from: $0, dropID: dropID) }
         guard !added.isEmpty else { return false }
         items.insert(contentsOf: added, at: 0)
         save()
         return true
     }
 
-    /// Takes an item off the shelf because the user doesn't want it there. The original file is not touched.
-    func remove(_ id: ShelfItem.ID) {
-        takeOff(id)
-        deleteCopy(for: id)
+    /// Takes items off the shelf because the user doesn't want them there. The original files are not touched.
+    func remove(_ ids: Set<ShelfItem.ID>) {
+        takeOff(ids)
+        ids.forEach(deleteOwnFiles)
     }
 
-    /// Takes an item off the shelf because another app has accepted it. That app may still be
-    /// reading the file, so a copy the shelf made stays until Clipper Zero starts again.
-    func handOver(_ id: ShelfItem.ID) {
-        takeOff(id)
+    /// Takes items off the shelf because another app has accepted them. That app may still be
+    /// reading the files, so a copy the shelf made stays until Clipper Zero starts again.
+    func handOver(_ ids: Set<ShelfItem.ID>) {
+        takeOff(ids)
     }
 
     /// Empties the shelf. The original files are not touched.
     func removeAll() {
-        items.forEach { deleteCopy(for: $0.id) }
-        items = []
-        fileURLs = [:]
+        remove(Set(items.map(\.id)))
+    }
+
+    private func takeOff(_ ids: Set<ShelfItem.ID>) {
+        items.removeAll { ids.contains($0.id) }
+        for id in ids {
+            fileURLs[id] = nil
+            previews[id] = nil
+        }
         save()
     }
 
-    private func takeOff(_ id: ShelfItem.ID) {
-        items.removeAll { $0.id == id }
-        fileURLs[id] = nil
-        save()
-    }
-
-    private func holds(_ drop: ShelfDrop, _ item: ShelfItem) -> Bool {
-        guard let url = url(for: item), url.isFileURL == drop.url.isFileURL else { return false }
-        // Folder URLs can differ by a trailing slash, so files are compared by path.
-        return url.isFileURL ? url.path == drop.url.path : url == drop.url
-    }
-
-    private func makeItem(from drop: ShelfDrop) -> ShelfItem? {
+    private func makeItem(from drop: ShelfDrop, dropID: UUID?) -> ShelfItem? {
         guard drop.url.isFileURL else {
-            return ShelfItem(name: drop.name, content: .link(drop.url))
+            return ShelfItem(name: drop.name, content: .link(drop.url), dropID: dropID)
         }
         let id = UUID()
         do {
             let url = try drop.isTemporaryFile ? copy(drop.url, for: id) : drop.url
-            let item = ShelfItem(id: id, name: drop.name, content: .file(bookmark: try url.bookmarkData()))
+            let bookmark = try url.bookmarkData()
+            let item = ShelfItem(id: id, name: drop.name, content: .file(bookmark: bookmark), dropID: dropID)
             fileURLs[id] = url
+            makePreview(of: url, for: id)
             return item
         } catch {
-            deleteCopy(for: id)
+            deleteOwnFiles(for: id)
             Self.logger.error("Could not keep a dropped file: \(error.localizedDescription)")
             return nil
         }
     }
 
-    // MARK: - Copies of temporary files
+    // MARK: - Copies and previews
 
     private func copyFolder(for id: ShelfItem.ID) -> URL {
-        copiesURL.appending(path: id.uuidString, directoryHint: .isDirectory)
+        ownFilesURL.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    private func previewURL(for id: ShelfItem.ID) -> URL {
+        ownFilesURL.appending(path: "\(id.uuidString).png")
     }
 
     private func copy(_ url: URL, for id: ShelfItem.ID) throws -> URL {
@@ -139,17 +154,52 @@ final class ShelfStore {
         return copy
     }
 
-    /// Does nothing for items that refer to an original file.
-    private func deleteCopy(for id: ShelfItem.ID) {
-        try? FileManager.default.removeItem(at: copyFolder(for: id))
+    /// Makes the preview once, right after the drop, and keeps it on disk. macOS lets the app read
+    /// what was just dropped, but reading it again after a restart could bring up a request for
+    /// access to the whole folder it is in.
+    private func makePreview(of url: URL, for id: ShelfItem.ID) {
+        let request = QLThumbnailGenerator.Request(
+            fileAt: url,
+            size: Self.previewSize,
+            scale: 2,
+            representationTypes: .thumbnail
+        )
+        let previewURL = previewURL(for: id)
+
+        Task {
+            do {
+                try FileManager.default.createDirectory(at: ownFilesURL, withIntermediateDirectories: true)
+                try await QLThumbnailGenerator.shared.saveBestRepresentation(for: request, to: previewURL, as: .png)
+            } catch {
+                // Normal for files that have nothing to show.
+                return
+            }
+            guard items.contains(where: { $0.id == id }) else {
+                try? FileManager.default.removeItem(at: previewURL)
+                return
+            }
+            previews[id] = NSImage(contentsOf: previewURL)
+        }
     }
 
-    /// Deletes copies whose item has left the shelf.
-    private func deleteUnusedCopies() {
+    private func loadPreviews() {
+        for item in items {
+            previews[item.id] = NSImage(contentsOf: previewURL(for: item.id))
+        }
+    }
+
+    /// Never touches an original file.
+    private func deleteOwnFiles(for id: ShelfItem.ID) {
+        try? FileManager.default.removeItem(at: copyFolder(for: id))
+        try? FileManager.default.removeItem(at: previewURL(for: id))
+    }
+
+    /// Deletes copies and previews whose item has left the shelf.
+    private func deleteUnusedFiles() {
         let used = Set(items.map(\.id.uuidString))
-        let folders = (try? FileManager.default.contentsOfDirectory(at: copiesURL, includingPropertiesForKeys: nil)) ?? []
-        for folder in folders where !used.contains(folder.lastPathComponent) {
-            try? FileManager.default.removeItem(at: folder)
+        let files = (try? FileManager.default.contentsOfDirectory(at: ownFilesURL, includingPropertiesForKeys: nil)) ?? []
+        for file in files where !used.contains(file.deletingPathExtension().lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
         }
     }
 
@@ -172,7 +222,8 @@ final class ShelfStore {
         do {
             items = try JSONDecoder().decode([ShelfItem].self, from: Data(contentsOf: storageURL))
             refresh()
-            deleteUnusedCopies()
+            loadPreviews()
+            deleteUnusedFiles()
         } catch {
             Self.logger.error("Could not read the shelf: \(error.localizedDescription)")
             // The next save would overwrite the list, so set it aside.

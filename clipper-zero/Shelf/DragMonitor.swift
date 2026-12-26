@@ -50,6 +50,13 @@ final class DragMonitor {
         endDrag()
     }
 
+    /// Follows a drag out of the shelf the same way. The event monitor only notices other apps.
+    func followOwnDrag() {
+        guard eventMonitor != nil, dragTimer == nil else { return }
+        onStart()
+        followDrag()
+    }
+
     private func checkForDrag() {
         guard dragTimer == nil else { return }
 

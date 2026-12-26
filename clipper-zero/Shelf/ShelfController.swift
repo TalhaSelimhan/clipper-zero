@@ -20,13 +20,10 @@ final class ShelfController {
     private static let closeDelay: TimeInterval = 0.4
     /// Restarted on every movement of the drag, so the notch trails it softly.
     private static let pullAnimation: Animation = .spring(duration: 0.35, bounce: 0.3)
-    /// Closes an open shelf that holds something. It doesn't bounce, because the count coming out does.
-    private static let closeToCountAnimation: Animation = .spring(duration: 0.28, bounce: 0)
-    private static let countAnimation: Animation = .spring(duration: 0.3, bounce: 0.35)
-    /// How long after the shelf starts closing the count comes out, just before the notch's size is reached.
-    private static let countDelay: TimeInterval = 0.2
-    /// How long after the count starts coming out its number changes, once the old one can be read.
-    private static let numberDelay: TimeInterval = 0.16
+    /// Long enough for the animation into each phase to finish.
+    private static func settleDelay(for phase: ShelfPhase) -> TimeInterval {
+        phase == .closed ? 0.4 : 0.6
+    }
 
     private let store: ShelfStore
     private let presentation = ShelfPresentation()
@@ -95,12 +92,14 @@ final class ShelfController {
         }
     }
 
-    // MARK: - Drags from other apps
+    // MARK: - Drags
 
     private func dragStarted() {
         guard !isNotchInUse() else { return }
         isDragging = true
         dragSpeed = DragSpeed()
+        // An open shelf now follows the drag instead of the pointer.
+        stopWatchingPointer()
         if presentation.phase == .closed {
             show(.swollen)
         }
@@ -202,6 +201,12 @@ final class ShelfController {
         return kept
     }
 
+    /// The shelf's own items were dropped back on it.
+    private func takeBack() {
+        presentation.isTargeted = false
+        watchPointer()
+    }
+
     // MARK: - Pointer
 
     private func pointerEntered() {
@@ -261,11 +266,11 @@ final class ShelfController {
 
     // MARK: - Items
 
-    private func itemDelivered(_ id: ShelfItem.ID) {
+    private func itemsDelivered(_ ids: Set<ShelfItem.ID>) {
         withAnimation(.easeOut(duration: 0.2)) {
-            store.handOver(id)
+            store.handOver(ids)
         }
-        // The shelf usually closed while the item was on its way. Hide it if that was the last one.
+        // The shelf may have closed already. Hide it if those were the last ones.
         if presentation.phase == .closed {
             show(.closed)
         }
@@ -282,8 +287,7 @@ final class ShelfController {
             presentation.isTargeted = false
         }
         transitionCount += 1
-        // The count is hidden while the shelf is open, so it has to come out again.
-        let bringsOutCount = phase != .open && presentation.phase == .open && holdsItems
+        let thisTransition = transitionCount
 
         // Make room before growing, and give it up only after shrinking.
         let target = window.geometry.windowFrame(for: phase, holdsItems: holdsItems)
@@ -298,65 +302,28 @@ final class ShelfController {
             window.content.layoutSubtreeIfNeeded()
         }
 
-        let closeAnimation = bringsOutCount ? Self.closeToCountAnimation : NotchMotion.close
-        withAnimation(reduceMotion ? nil : phase == .closed ? closeAnimation : NotchMotion.open) {
+        let animation = switch phase {
+        case .swollen, .open: NotchMotion.open
+        // Like the clipboard panel, the open shelf closes without a bounce.
+        case .closed: presentation.phase == .open ? NotchMotion.closePanel : NotchMotion.close
+        }
+        withAnimation(reduceMotion ? nil : animation) {
             presentation.phase = phase
             // Part of the same animation, so the stretch flows into the new shape.
             presentation.pull.strength = 0
-            if phase == .open || !holdsItems {
-                presentation.isCountOut = false
-            }
-        }
-        if phase != .open && holdsItems {
-            showCount(after: bringsOutCount && !reduceMotion ? Self.countDelay : 0)
         }
 
-        // Long enough for the animation to finish.
-        let settleDelay = phase == .closed && !bringsOutCount ? 0.4 : 0.65
-        afterDelay(settleDelay) { [weak self] in
-            guard let self, let window = self.window else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay(for: phase)) { [weak self] in
+            guard let self, self.transitionCount == thisTransition, let window = self.window else { return }
             // Any wobble left over has faded together with the swell by now.
             if phase != .swollen { self.presentation.jelly = .still }
             if phase == .closed && !self.holdsItems {
-                self.presentation.shownCount = 0
                 window.panel.orderOut(nil)
             } else {
                 self.place(window, at: window.geometry.windowFrame(for: phase, holdsItems: self.holdsItems))
                 // Closed, it has to notice the pointer arriving.
                 if phase == .closed { window.panel.ignoresMouseEvents = false }
             }
-        }
-    }
-
-    /// Slides the count out from behind the notch if it isn't out yet, and then updates its number.
-    private func showCount(after delay: TimeInterval) {
-        if presentation.shownCount == 0 {
-            presentation.shownCount = store.items.count
-        }
-        let wasOut = presentation.isCountOut
-
-        afterDelay(delay) { [weak self] in
-            guard let self else { return }
-            withAnimation(self.reduceMotion ? nil : Self.countAnimation) {
-                self.presentation.isCountOut = true
-            }
-            self.afterDelay(wasOut || self.reduceMotion ? 0 : Self.numberDelay) { [weak self] in
-                guard let self else { return }
-                withAnimation(self.reduceMotion ? nil : .easeOut(duration: 0.22)) {
-                    self.presentation.shownCount = self.store.items.count
-                }
-            }
-        }
-    }
-
-    /// Runs `action` after a delay, unless the shelf has moved on to another phase by then.
-    private func afterDelay(_ delay: TimeInterval, _ action: @escaping () -> Void) {
-        guard delay > 0 else { return action() }
-        let thisTransition = transitionCount
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-            guard self?.transitionCount == thisTransition else { return }
-            action()
         }
     }
 
@@ -375,7 +342,8 @@ final class ShelfController {
             presentation: presentation,
             store: store,
             geometry: geometry,
-            onDelivered: { [weak self] id in self?.itemDelivered(id) }
+            onDragStarted: { [weak self] in self?.dragMonitor?.followOwnDrag() },
+            onDelivered: { [weak self] ids in self?.itemsDelivered(ids) }
         ))
         // The window covers the notch on purpose, so its safe area must not push content down.
         content.safeAreaRegions = []
@@ -387,6 +355,7 @@ final class ShelfController {
         container.onDragEntered = { [weak self] in self?.dragEntered() }
         container.onDragExited = { [weak self] in self?.dragExited() }
         container.onDrop = { [weak self] drops in self?.keep(drops) ?? false }
+        container.onReturn = { [weak self] in self?.takeBack() }
         container.addSubview(content)
 
         let panel = NotchPanel(contentRect: geometry.canvasFrame, acceptsKey: false)
@@ -406,8 +375,6 @@ final class ShelfController {
         presentation.pull = .none
         presentation.jelly = .still
         presentation.phase = .closed
-        presentation.isCountOut = holdsItems
-        presentation.shownCount = store.items.count
 
         if holdsItems {
             show(.closed)

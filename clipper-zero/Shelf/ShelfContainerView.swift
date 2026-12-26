@@ -11,6 +11,8 @@ final class ShelfContainerView: NSView {
     var onDragExited: () -> Void = {}
     /// Returns whether anything was kept.
     var onDrop: ([ShelfDrop]) -> Bool = { _ in false }
+    /// The shelf's own items were dropped back on it.
+    var onReturn: () -> Void = {}
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -51,13 +53,19 @@ final class ShelfContainerView: NSView {
     }
 
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        if let ownItem = sender.draggingSource as? ShelfDragSourceView {
+            ownItem.dragReturned()
+            onReturn()
+            return true
+        }
         let kept = onDrop(ShelfDrop.read(from: sender.draggingPasteboard))
         if !kept { onDragExited() }
         return kept
     }
 
     private func operation(for sender: any NSDraggingInfo) -> NSDragOperation {
-        // A source inside this app means one of the shelf's own items is being dragged out.
+        // The shelf's own items can be dropped back on it, which ends the drag and changes nothing.
+        if sender.draggingSource is ShelfDragSourceView { return .private }
         guard sender.draggingSource == nil, ShelfDrop.canRead(sender.draggingPasteboard) else { return [] }
 
         // Never answer with a move: the source app could then delete the original.

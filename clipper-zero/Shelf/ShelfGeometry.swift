@@ -39,9 +39,11 @@ struct ShelfMorph: Equatable {
 /// Sizes and frames of the shelf in each phase. Frames are in global screen coordinates.
 struct ShelfGeometry: Equatable {
     /// The open shelf, not counting the strip level with the notch.
-    static let contentSize = CGSize(width: 440, height: 116)
+    static let contentSize = CGSize(width: 440, height: 132)
     /// Room to the right of the notch for the item count.
     static let countWidth: CGFloat = 30
+    /// How far the count is from the right edge of the open shelf.
+    private static let openCountInset: CGFloat = 28
 
     /// How much the notch grows on each side, and downwards, while something is being dragged.
     private static let swell = CGSize(width: 20, height: 11)
@@ -88,13 +90,15 @@ struct ShelfGeometry: Equatable {
         )
     }
 
-    /// How far right of the notch's center the item count is. It moves with the shape's right edge,
-    /// so it starts out behind the notch and slides out from there.
+    /// How far right of the notch's center the item count is. It rides along with the shape's right
+    /// edge, so it stays in view all the way between the open shelf and its place beside the notch.
     func countOffset(for morph: ShelfMorph) -> CGFloat {
-        notch.notchSize.width / 2
-            + (max(morph.count, 0) - 0.5) * Self.countWidth
-            // Stay in the middle of the room beside the notch when that gets wider.
-            + max(morph.swell, 0) * Self.swell.width / 2
+        let shape = shape(for: morph)
+        let rightEdge = shape.offset + shape.notch.width / 2
+        // In the middle of the room beside the notch, also while the swollen notch makes that wider.
+        let closedInset = (Self.countWidth + Self.swell.width * max(morph.swell, 0)) / 2
+        let openness = min(max(morph.openness, 0), 1)
+        return rightEdge - closedInset - (Self.openCountInset - closedInset) * openness
     }
 
     func visibleFrame(for phase: ShelfPhase, holdsItems: Bool) -> NSRect {
