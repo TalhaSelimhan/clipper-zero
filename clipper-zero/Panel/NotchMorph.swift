@@ -5,12 +5,17 @@ import SwiftUI
 @Observable
 final class NotchPresentation {
     var isOpen = false
+    /// The way back is animated on its own, so it can move differently from the opening. Reopening
+    /// halfway lets go of it, and the shape continues from where it is.
+    var isClosing = false
 }
 
 enum NotchMotion {
     // Both settle in under 400 ms, bounce included. More bounce than this takes longer to settle.
     static let open: Animation = .spring(duration: 0.32, bounce: 0.3)
     static let close: Animation = .spring(duration: 0.3, bounce: 0.3)
+    /// The clipboard panel closes without a bounce. That much shape springing back looks like a hiccup.
+    static let closePanel: Animation = .timingCurve(0.32, 0, 0.2, 1, duration: 0.3)
 }
 
 // MARK: - Shape
@@ -102,12 +107,14 @@ extension NotchShape {
 /// Interpolates between the closed notch (0) and the open panel (1).
 struct NotchMorphModifier: ViewModifier, Animatable {
     var progress: CGFloat
+    /// How much of the way back is left: 1 until the panel closes, then down to 0.
+    var remaining: CGFloat
     let notchSize: CGSize
     let reduceMotion: Bool
 
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(progress, remaining) }
+        set { (progress, remaining) = (newValue.first, newValue.second) }
     }
 
     func body(content: Content) -> some View {
@@ -131,19 +138,26 @@ struct NotchMorphModifier: ViewModifier, Animatable {
             .opacity(reduceMotion ? clampedProgress : 1)
     }
 
-    private var clampedProgress: CGFloat { min(max(progress, 0), 1) }
+    private var clampedProgress: CGFloat { min(max(progress * remaining, 0), 1) }
 
-    /// Content appears once the shape is large enough to hold it, and leaves first on the way back.
-    private var contentReveal: CGFloat { min(max((progress - 0.2) / 0.6, 0), 1) }
+    /// Content appears once the shape is large enough to hold it, and fades over most of the way back.
+    private var contentReveal: CGFloat {
+        min(max((progress - 0.2) / 0.6, 0), 1) * min(max((remaining - 0.1) / 0.9, 0), 1)
+    }
 
     private var shape: NotchShape {
         // With Reduce Motion the panel fades at full size instead of morphing.
-        NotchShape(
+        var shape = NotchShape(
             from: notchSize,
             to: CGSize(width: PanelMetrics.width, height: notchSize.height + PanelMetrics.height),
             notchHeight: notchSize.height,
-            progress: reduceMotion ? 1 : progress
+            progress: reduceMotion ? 1 : progress * remaining
         )
+        if !reduceMotion {
+            // Gone by the time the shape is back at the notch, so nothing pops when the panel is removed.
+            shape.flareRadius *= min(max(remaining / 0.12, 0), 1)
+        }
+        return shape
     }
 }
 
@@ -164,8 +178,11 @@ struct NotchPanelView<Content: View>: View {
 
     var body: some View {
         content
+            // The scroll bar would flash as the panel gives up keyboard focus.
+            .scrollIndicators(presentation.isClosing ? .never : .automatic)
             .modifier(NotchMorphModifier(
                 progress: presentation.isOpen ? 1 : 0,
+                remaining: presentation.isClosing ? 0 : 1,
                 notchSize: notchSize,
                 reduceMotion: reduceMotion
             ))

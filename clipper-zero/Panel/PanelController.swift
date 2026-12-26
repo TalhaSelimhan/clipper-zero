@@ -74,6 +74,7 @@ final class PanelController {
             notchPanel.contentView?.layoutSubtreeIfNeeded()
             withAnimation(NotchMotion.open) {
                 notch.presentation.isOpen = true
+                notch.presentation.isClosing = false
             }
         } else if let panel {
             positionPanel(panel)
@@ -102,8 +103,8 @@ final class PanelController {
             let thisClose = closeCount
 
             notchPanel.releaseFocus()
-            withAnimation(NotchMotion.close, completionCriteria: .removed) {
-                notch.presentation.isOpen = false
+            withAnimation(NotchMotion.closePanel, completionCriteria: .removed) {
+                notch.presentation.isClosing = true
             } completion: { [weak self] in
                 guard let self, self.isClosing, self.closeCount == thisClose else { return }
                 self.removePanel()
