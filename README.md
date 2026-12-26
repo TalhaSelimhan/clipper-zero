@@ -38,6 +38,10 @@ Download the latest DMG from [GitHub Releases](https://github.com/TalhaSelimhan/
 
 On first launch, grant **Accessibility** permission when prompted (required for the global hotkey and paste injection).
 
+## Windows
+
+A Windows version is in development. See [windows/README.md](windows/README.md).
+
 ## Requirements
 
 - macOS 14.0 (Sonoma) or later

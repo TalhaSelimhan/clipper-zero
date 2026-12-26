@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ClipperZero.App/ClipperZero.App.csproj" />
+    <Project Path="src/ClipperZero.Core/ClipperZero.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ClipperZero.App.Tests/ClipperZero.App.Tests.csproj" />
+    <Project Path="tests/ClipperZero.Core.Tests/ClipperZero.Core.Tests.csproj" />
+  </Folder>
+</Solution>

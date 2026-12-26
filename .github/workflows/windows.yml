@@ -1,0 +1,82 @@
+name: Windows
+
+on:
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: windows
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+
+      - name: Build
+        run: dotnet build ClipperZero.slnx -c Release
+
+      - name: Test the core
+        run: dotnet test tests/ClipperZero.Core.Tests -c Release --no-build
+
+      # These use the real clipboard and press real keys on the runner's desktop.
+      - name: Test the app
+        env:
+          CLIPPERZERO_SCREENSHOTS: ${{ runner.temp }}\screenshots
+        run: dotnet test tests/ClipperZero.App.Tests -c Release --no-build --logger "console;verbosity=normal"
+
+      - name: Publish
+        run: >
+          dotnet publish src/ClipperZero.App -c Release -r win-x64 --self-contained -o ${{ runner.temp }}\publish
+          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
+          -p:EnableCompressionInSingleFile=true -p:DebugType=embedded
+
+      # The tests above run inside the test process. This starts the file that people will download.
+      - name: Check that the published app starts
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\publish\ClipperZero.exe"
+          $env:CLIPPERZERO_DATA_DIR = "$env:RUNNER_TEMP\smoke"
+          New-Item -ItemType Directory $env:CLIPPERZERO_DATA_DIR | Out-Null
+          '{ "HasCompletedOnboarding": true }' | Set-Content "$env:CLIPPERZERO_DATA_DIR\settings.json"
+
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 10
+          if ($app.HasExited) { Get-Content "$env:CLIPPERZERO_DATA_DIR\log.txt" -ErrorAction Ignore; throw "The app stopped with code $($app.ExitCode)." }
+
+          $second = Start-Process $exe -PassThru
+          if (-not $second.WaitForExit(15000)) { throw 'A second start kept running next to the first one.' }
+          Start-Sleep 2
+          $app.Refresh()
+          if ($app.HasExited -or $app.MainWindowTitle -ne 'Clipper Zero') { throw 'The second start did not open the panel of the first one.' }
+          Stop-Process $app
+          "Size: {0:N0} MB" -f ((Get-Item $exe).Length / 1MB)
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}\screenshots
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ClipperZero-win-x64
+          path: ${{ runner.temp }}\publish\ClipperZero.exe
