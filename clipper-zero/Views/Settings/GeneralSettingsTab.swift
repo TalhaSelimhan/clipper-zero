@@ -36,7 +36,10 @@ struct GeneralSettingsTab: View {
 
             if NSScreen.screens.contains(where: { NotchGeometry(screen: $0) != nil }) {
                 Section("Panel") {
-                    Toggle("Open from the notch", isOn: $openFromNotch)
+                    Picker("Clipboard panel", selection: $openFromNotch) {
+                        Text("Opens from the notch").tag(true)
+                        Text("Classic window").tag(false)
+                    }
                     Toggle("Keep files and links dragged to the notch", isOn: $shelfEnabled)
                 }
             }
