@@ -44,7 +44,7 @@ struct ShelfGeometry: Equatable {
     /// How near a drag has to come, on each side and below, before the shelf opens.
     private static let catchDistance = CGSize(width: 60, height: 24)
     /// Transparent space around the open shelf for its shadow, flared corners and spring overshoot.
-    private static let margin = CGSize(width: 32, height: 48)
+    private static let margin = CGSize(width: 56, height: 48)
 
     let notch: NotchGeometry
 
