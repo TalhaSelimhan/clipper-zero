@@ -48,8 +48,7 @@
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <TextBlock x:Name="HistoryLimitText" Style="{StaticResource Label}" Margin="0,0,12,0" />
                                 <Slider x:Name="HistoryLimit" Width="200" VerticalAlignment="Center" TickFrequency="100" IsSnapToTickEnabled="True"
-                                        SmallChange="100" LargeChange="1000" Minimum="{x:Static core:AppSettings.MinHistoryLimit}"
-                                        Maximum="{x:Static core:AppSettings.MaxHistoryLimit}"
+                                        SmallChange="100" LargeChange="1000"
                                         AutomationProperties.Name="History limit" ValueChanged="OnHistoryLimit" />
                             </StackPanel>
                             <TextBlock Style="{StaticResource Label}" Text="History limit" />

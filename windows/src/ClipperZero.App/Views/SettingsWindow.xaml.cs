@@ -44,6 +44,8 @@ public partial class SettingsWindow : Window
     {
         LaunchAtLogin.IsChecked = StartupRegistration.IsEnabled;
         HotkeyButton.Content = _settings.Hotkey;
+        HistoryLimit.Maximum = AppSettings.MaxHistoryLimit;
+        HistoryLimit.Minimum = AppSettings.MinHistoryLimit;
         HistoryLimit.Value = _settings.HistoryLimit;
         ShowHistoryLimit();
         AutoDetect.IsChecked = _settings.AutoDetectSensitive;
