@@ -24,9 +24,8 @@ struct ShelfView: View {
             shelf
                 .frame(width: geometry.openSize.width, height: geometry.openSize.height)
                 .modifier(ShelfMorphModifier(
-                    surface: geometry.surface(for: presentation.phase, holdsItems: !store.items.isEmpty),
-                    closedHeight: notchSize.height,
-                    openHeight: geometry.openSize.height
+                    morph: ShelfMorph(phase: presentation.phase, holdsItems: !store.items.isEmpty),
+                    geometry: geometry
                 ))
                 .accessibilityHidden(presentation.phase != .open)
 
@@ -167,40 +166,30 @@ private struct ShelfTile: View {
 
 /// Draws its content inside the black notch shape and animates between the shelf's phases.
 private struct ShelfMorphModifier: ViewModifier, Animatable {
-    var surface: ShelfSurface
-    let closedHeight: CGFloat
-    let openHeight: CGFloat
+    var morph: ShelfMorph
+    let geometry: ShelfGeometry
 
-    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat> {
-        get { AnimatablePair(AnimatablePair(surface.width, surface.height), surface.offset) }
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(morph.openness, AnimatablePair(morph.swell, morph.count)) }
         set {
-            surface = ShelfSurface(
-                width: newValue.first.first,
-                height: newValue.first.second,
-                offset: newValue.second
+            morph = ShelfMorph(
+                openness: newValue.first,
+                swell: newValue.second.first,
+                count: newValue.second.second
             )
         }
     }
 
-    /// 0 at the height of the notch, 1 when fully open.
-    private var openness: CGFloat {
-        min(max((surface.height - closedHeight) / (openHeight - closedHeight), 0), 1)
-    }
-
     func body(content: Content) -> some View {
+        let (shape, offset) = geometry.shape(for: morph)
+        let silhouette: OffsetShape<NotchShape> = shape.offset(x: offset)
         // Content appears once the shape is large enough to hold it, and leaves first on the way back.
-        let reveal = min(max((openness - 0.35) / 0.55, 0), 1)
-        let silhouette: OffsetShape<NotchShape> = NotchShape(
-            width: max(surface.width, 0),
-            height: max(surface.height, 0),
-            flareRadius: 14 * openness,
-            cornerRadius: 10 + 14 * openness
-        )
-        .offset(x: surface.offset)
+        let reveal = min(max((morph.openness - 0.2) / 0.6, 0), 1)
 
         content
-            .scaleEffect(0.9 + 0.1 * reveal, anchor: .top)
-            .blur(radius: 14 * (1 - reveal))
+            // Scales with the shape, so its sides are never cut off on the way.
+            .scaleEffect(shape.width / geometry.openSize.width, anchor: .top)
+            .blur(radius: 10 * (1 - reveal))
             .opacity(reveal)
             .background(Color.black)
             .clipShape(silhouette)
@@ -208,7 +197,7 @@ private struct ShelfMorphModifier: ViewModifier, Animatable {
             .background {
                 silhouette
                     .fill(.black)
-                    .shadow(color: .black.opacity(0.45 * openness), radius: 14, y: 6)
+                    .shadow(color: .black.opacity(0.45 * min(max(morph.openness, 0), 1)), radius: 14, y: 6)
             }
     }
 }

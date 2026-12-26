@@ -72,6 +72,29 @@ nonisolated struct NotchShape: Shape {
     }
 }
 
+extension NotchShape {
+    /// The shape part way from `closed` (progress 0) to `open` (1). Past 1 only the height grows.
+    /// Shared by everything that opens out of the notch, so it all moves the same way.
+    init(from closed: CGSize, to open: CGSize, notchHeight: CGFloat, progress: CGFloat) {
+        let target = max(progress, 0)
+        let clamped = min(target, 1)
+        // Width leads and height follows, so the notch swells sideways before it drops.
+        let widthProgress = 1 - pow(1 - clamped, 1.4)
+        let heightProgress = pow(target, 1.25)
+
+        // Sized from the notch's height, because its size in points depends on the display scaling.
+        let closedFlare = notchHeight * 0.18
+        let closedCorner = notchHeight * 0.3
+
+        self.init(
+            width: closed.width + (open.width - closed.width) * widthProgress,
+            height: closed.height + (open.height - closed.height) * heightProgress,
+            flareRadius: closedFlare + (20 - closedFlare) * widthProgress,
+            cornerRadius: closedCorner + (28 - closedCorner) * widthProgress
+        )
+    }
+}
+
 // MARK: - Morph
 
 /// Interpolates between the closed notch (0) and the open panel (1). A spring may push
@@ -114,21 +137,11 @@ struct NotchMorphModifier: ViewModifier, Animatable {
 
     private var shape: NotchShape {
         // With Reduce Motion the panel fades at full size instead of morphing.
-        let target = reduceMotion ? 1 : max(progress, 0)
-        let clamped = min(target, 1)
-        // Width leads and height follows, so the notch swells sideways before it drops.
-        let widthProgress = 1 - pow(1 - clamped, 1.4)
-        let heightProgress = pow(target, 1.25)
-
-        // Sized from the notch's height, because its size in points depends on the display scaling.
-        let closedFlare = notchSize.height * 0.18
-        let closedCorner = notchSize.height * 0.3
-
-        return NotchShape(
-            width: notchSize.width + (PanelMetrics.width - notchSize.width) * widthProgress,
-            height: notchSize.height + PanelMetrics.height * heightProgress,
-            flareRadius: closedFlare + (20 - closedFlare) * widthProgress,
-            cornerRadius: closedCorner + (28 - closedCorner) * widthProgress
+        NotchShape(
+            from: notchSize,
+            to: CGSize(width: PanelMetrics.width, height: notchSize.height + PanelMetrics.height),
+            notchHeight: notchSize.height,
+            progress: reduceMotion ? 1 : progress
         )
     }
 }

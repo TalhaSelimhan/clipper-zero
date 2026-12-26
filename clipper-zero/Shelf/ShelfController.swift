@@ -18,8 +18,10 @@ final class ShelfController {
     private static let hoverDelay: TimeInterval = 0.15
     /// How long the pointer can be off the open shelf before it closes.
     private static let closeDelay: TimeInterval = 0.4
-    /// Long enough for the slowest animation to finish.
-    private static let settleDelay: TimeInterval = 0.6
+    /// Long enough for the animation into each phase to finish.
+    private static func settleDelay(for phase: ShelfPhase) -> TimeInterval {
+        phase == .closed ? 0.4 : 0.6
+    }
 
     private let store: ShelfStore
     private let presentation = ShelfPresentation()
@@ -219,7 +221,7 @@ final class ShelfController {
             presentation.phase = phase
         }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.settleDelay(for: phase)) { [weak self] in
             guard let self, self.transitionCount == thisTransition, let window = self.window else { return }
             if phase == .closed && !self.holdsItems {
                 window.panel.orderOut(nil)
