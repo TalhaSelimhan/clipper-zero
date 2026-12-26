@@ -83,13 +83,16 @@ final class ShelfController {
     private func applySetting() {
         guard isEnabled != wasEnabled else { return }
         wasEnabled = isEnabled
+        rebuildWindow()
+    }
 
-        if isEnabled {
+    /// Without a notch there is nothing to drag to, so other apps' drags are not watched either.
+    private func updateDragMonitor() {
+        if isEnabled, NSScreen.screens.contains(where: { NotchGeometry(screen: $0) != nil }) {
             dragMonitor?.start()
         } else {
             dragMonitor?.stop()
         }
-        rebuildWindow()
     }
 
     // MARK: - Drags from other apps
@@ -260,7 +263,7 @@ final class ShelfController {
 
     private func itemDelivered(_ id: ShelfItem.ID) {
         withAnimation(.easeOut(duration: 0.2)) {
-            store.remove(id)
+            store.handOver(id)
         }
         // The shelf usually closed while the item was on its way. Hide it if that was the last one.
         if presentation.phase == .closed {
@@ -393,6 +396,7 @@ final class ShelfController {
 
     /// Starts over after the screens or the setting changed.
     private func rebuildWindow() {
+        updateDragMonitor()
         stopWatchingPointer()
         transitionCount += 1
         window?.panel.orderOut(nil)

@@ -14,10 +14,13 @@ final class ShelfStore {
     private(set) var fileURLs: [ShelfItem.ID: URL] = [:]
 
     private let storageURL: URL
+    /// Holds the shelf's own copies of temporary files, each in a folder named after its item.
+    private let copiesURL: URL
     private static let logger = Logger(subsystem: "com.talhaselimhan.Clipper-Zero", category: "ShelfStore")
 
     init(storageURL: URL = URL.applicationSupportDirectory.appending(path: "ClipperZeroShelf.json")) {
         self.storageURL = storageURL
+        copiesURL = storageURL.deletingPathExtension()
         load()
     }
 
@@ -73,16 +76,29 @@ final class ShelfStore {
         return true
     }
 
+    /// Takes an item off the shelf because the user doesn't want it there. The original file is not touched.
     func remove(_ id: ShelfItem.ID) {
-        items.removeAll { $0.id == id }
-        fileURLs[id] = nil
-        save()
+        takeOff(id)
+        deleteCopy(for: id)
+    }
+
+    /// Takes an item off the shelf because another app has accepted it. That app may still be
+    /// reading the file, so a copy the shelf made stays until Clipper Zero starts again.
+    func handOver(_ id: ShelfItem.ID) {
+        takeOff(id)
     }
 
     /// Empties the shelf. The original files are not touched.
     func removeAll() {
+        items.forEach { deleteCopy(for: $0.id) }
         items = []
         fileURLs = [:]
+        save()
+    }
+
+    private func takeOff(_ id: ShelfItem.ID) {
+        items.removeAll { $0.id == id }
+        fileURLs[id] = nil
         save()
     }
 
@@ -96,13 +112,44 @@ final class ShelfStore {
         guard drop.url.isFileURL else {
             return ShelfItem(name: drop.name, content: .link(drop.url))
         }
+        let id = UUID()
         do {
-            let item = ShelfItem(name: drop.name, content: .file(bookmark: try drop.url.bookmarkData()))
-            fileURLs[item.id] = drop.url
+            let url = try drop.isTemporaryFile ? copy(drop.url, for: id) : drop.url
+            let item = ShelfItem(id: id, name: drop.name, content: .file(bookmark: try url.bookmarkData()))
+            fileURLs[id] = url
             return item
         } catch {
+            deleteCopy(for: id)
             Self.logger.error("Could not keep a dropped file: \(error.localizedDescription)")
             return nil
+        }
+    }
+
+    // MARK: - Copies of temporary files
+
+    private func copyFolder(for id: ShelfItem.ID) -> URL {
+        copiesURL.appending(path: id.uuidString, directoryHint: .isDirectory)
+    }
+
+    private func copy(_ url: URL, for id: ShelfItem.ID) throws -> URL {
+        let folder = copyFolder(for: id)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let copy = folder.appending(path: url.lastPathComponent)
+        try FileManager.default.copyItem(at: url, to: copy)
+        return copy
+    }
+
+    /// Does nothing for items that refer to an original file.
+    private func deleteCopy(for id: ShelfItem.ID) {
+        try? FileManager.default.removeItem(at: copyFolder(for: id))
+    }
+
+    /// Deletes copies whose item has left the shelf.
+    private func deleteUnusedCopies() {
+        let used = Set(items.map(\.id.uuidString))
+        let folders = (try? FileManager.default.contentsOfDirectory(at: copiesURL, includingPropertiesForKeys: nil)) ?? []
+        for folder in folders where !used.contains(folder.lastPathComponent) {
+            try? FileManager.default.removeItem(at: folder)
         }
     }
 
@@ -125,8 +172,13 @@ final class ShelfStore {
         do {
             items = try JSONDecoder().decode([ShelfItem].self, from: Data(contentsOf: storageURL))
             refresh()
+            deleteUnusedCopies()
         } catch {
             Self.logger.error("Could not read the shelf: \(error.localizedDescription)")
+            // The next save would overwrite the list, so set it aside.
+            let unreadable = storageURL.deletingPathExtension().appendingPathExtension("unreadable.json")
+            try? FileManager.default.removeItem(at: unreadable)
+            try? FileManager.default.moveItem(at: storageURL, to: unreadable)
         }
     }
 

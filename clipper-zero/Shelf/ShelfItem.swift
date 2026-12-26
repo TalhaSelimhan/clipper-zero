@@ -4,6 +4,7 @@ import Foundation
 struct ShelfItem: Codable, Identifiable, Equatable {
     enum Content: Codable, Equatable {
         /// A bookmark to the original file, so the shelf can still find it after a move or rename.
+        /// For a temporary file, it points to the shelf's own copy instead.
         case file(bookmark: Data)
         case link(URL)
     }
@@ -13,8 +14,8 @@ struct ShelfItem: Codable, Identifiable, Equatable {
     let addedAt: Date
     var content: Content
 
-    init(name: String, content: Content) {
-        self.id = UUID()
+    init(id: UUID = UUID(), name: String, content: Content) {
+        self.id = id
         self.name = name
         self.addedAt = Date()
         self.content = content

@@ -7,6 +7,22 @@ struct ShelfDrop: Equatable {
 }
 
 extension ShelfDrop {
+    /// Whether the file is somewhere that gets cleaned up without the user asking, so a reference
+    /// to it isn't enough. A screenshot dragged from its floating thumbnail is one example.
+    var isTemporaryFile: Bool {
+        guard url.isFileURL else { return false }
+        var path = url.resolvingSymlinksInPath().path(percentEncoded: false)
+        if path.hasPrefix("/private/") {
+            path.removeFirst("/private".count)
+        }
+        return path.hasPrefix("/var/folders/")
+            || path.hasPrefix("/tmp/")
+            || path.contains("/TemporaryItems/")
+            || path.contains("/.TemporaryItems/")
+            // Where sandboxed apps keep their temporary files.
+            || (path.contains("/Library/Containers/") && path.contains("/Data/tmp/"))
+    }
+
     static let pasteboardTypes: [NSPasteboard.PasteboardType] = [.fileURL, .URL]
 
     private static let linkTitleType = NSPasteboard.PasteboardType("public.url-name")
