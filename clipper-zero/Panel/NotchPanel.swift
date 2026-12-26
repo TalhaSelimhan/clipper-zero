@@ -23,6 +23,7 @@ final class NotchPanel: NSPanel {
         hasShadow = false // The shadow is drawn in SwiftUI so it follows the morph
         appearance = NSAppearance(named: .darkAqua)
         isReleasedWhenClosed = false
+        animationBehavior = .none // The system's own window fade would show as a flicker
         becomesKeyOnlyIfNeeded = false
     }
 
@@ -46,6 +47,7 @@ final class NotchPanel: NSPanel {
     func releaseFocus() {
         acceptsKey = false
         ignoresMouseEvents = true
+        // Doesn't show on screen, because `animationBehavior` is off.
         orderOut(nil)
         orderFrontRegardless()
     }
