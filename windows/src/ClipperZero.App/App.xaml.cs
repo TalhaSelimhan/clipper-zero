@@ -27,7 +27,9 @@ public partial class App : Application
     private IReadOnlyList<SourceApp> _copySources = [];
     private SoundPlayer? _pop;
     private TrayIcon? _tray;
+    private PanelViewModel _panelModel = null!;
     private PanelWindow _panel = null!;
+    private ShelfController? _shelf;
     private TrayFlyout _flyout = null!;
     private SettingsWindow? _settingsWindow;
 
@@ -38,6 +40,8 @@ public partial class App : Application
     internal SecureItems SecureItems { get; private set; } = null!;
     internal PasteService Paste { get; private set; } = null!;
     internal UpdateService Updates { get; private set; } = null!;
+    internal ShelfStore ShelfItems { get; private set; } = null!;
+    internal ShelfController? Shelf => _shelf;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -75,7 +79,9 @@ public partial class App : Application
         _capture = new CaptureService(Store, SecureItems, Settings, ImageTools.MakeThumbnail);
         _messages = new MessageWindow();
         Paste = new PasteService(SecureItems, _messages.Handle);
-        _panel = new PanelWindow(new PanelViewModel(Store, SecureItems));
+        ShelfItems = new ShelfStore(folder);
+        _panelModel = new PanelViewModel(Store, SecureItems);
+        _panel = new PanelWindow(_panelModel, Settings.OpenPanelFromTopEdge);
         _flyout = new TrayFlyout();
 
         if (Settings.HasCompletedOnboarding) StartServices();
@@ -84,6 +90,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _shelf?.Dispose();
         _tray?.Dispose();
         _messages?.Dispose();
         Store?.Dispose();
@@ -94,8 +101,38 @@ public partial class App : Application
 
     internal void TogglePanel()
     {
-        if (_panel.IsVisible) _panel.HidePanel();
-        else _panel.ShowPanel();
+        if (_panel.IsOpen) _panel.HidePanel();
+        else ShowPanel();
+    }
+
+    private void ShowPanel()
+    {
+        _shelf?.Withdraw();
+        _panel.ShowPanel();
+    }
+
+    internal void ChoosePanel(bool opensFromTopEdge)
+    {
+        if (Settings.OpenPanelFromTopEdge == opensFromTopEdge) return;
+        Settings.OpenPanelFromTopEdge = opensFromTopEdge;
+        Settings.Save();
+        _panel.Discard();
+        _panel = new PanelWindow(_panelModel, opensFromTopEdge);
+    }
+
+    /// <summary>What is on the shelf stays there while it is off.</summary>
+    internal void EnableShelf(bool isEnabled)
+    {
+        Settings.ShelfEnabled = isEnabled;
+        Settings.Save();
+        ApplyShelfSetting();
+    }
+
+    private void ApplyShelfSetting()
+    {
+        if (Settings.ShelfEnabled == _shelf is not null) return;
+        _shelf?.Dispose();
+        _shelf = Settings.ShelfEnabled ? new ShelfController(ShelfItems, () => _panel.IsOpen) : null;
     }
 
     internal void OpenSettings()
@@ -147,6 +184,7 @@ public partial class App : Application
     private void StartServices()
     {
         _tray = new TrayIcon(() => _flyout.Toggle(), TogglePanel, OpenSettings, Shutdown);
+        ApplyShelfSetting();
 
         // Office apps change the clipboard several times for one copy. Read it once things have settled.
         _captureDelay = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
@@ -221,7 +259,7 @@ public partial class App : Application
             _showSignal,
             (_, _) => Dispatcher.BeginInvoke(() =>
             {
-                if (_tray is not null) _panel.ShowPanel();
+                if (_tray is not null) ShowPanel();
             }),
             null, Timeout.Infinite, executeOnlyOnce: false);
         return true;

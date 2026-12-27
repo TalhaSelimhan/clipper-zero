@@ -109,6 +109,32 @@ internal static partial class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
 
+    [LibraryImport("user32.dll", EntryPoint = "GetClassNameW")]
+    private static unsafe partial int GetClassName(nint hwnd, char* buffer, int length);
+
+    public static unsafe string ClassNameOf(nint hwnd)
+    {
+        var buffer = stackalloc char[256];
+        return new string(buffer, 0, GetClassName(hwnd, buffer, 256));
+    }
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetWindowRect(nint hwnd, out RECT rect);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsZoomed(nint hwnd);
+
+    public delegate void WinEventCallback(nint hook, uint kind, nint hwnd, int objectId, int childId, uint thread, uint time);
+
+    [DllImport("user32.dll")]
+    public static extern nint SetWinEventHook(uint first, uint last, nint module, WinEventCallback callback, uint process, uint thread, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool UnhookWinEvent(nint hook);
+
     // ---- Monitors ----
 
     [StructLayout(LayoutKind.Sequential)]

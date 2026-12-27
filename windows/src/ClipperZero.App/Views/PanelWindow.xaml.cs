@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Animation;
+using System.Windows.Shell;
 using ClipperZero.App.Interop;
 using ClipperZero.App.Services;
 using ClipperZero.Core;
@@ -12,18 +13,37 @@ namespace ClipperZero.App.Views;
 public partial class PanelWindow : Window
 {
     private readonly PanelViewModel _model;
+    /// <summary>Null for the classic window in the middle of the screen.</summary>
+    private readonly PanelMorph? _morph;
     private nint _previousWindow;
 
     /// <summary>True while a prompt such as Windows Hello has the focus, so that the panel does not close behind it.</summary>
     private bool _isBusy;
+    private bool _isDiscarded;
 
-    public PanelWindow(PanelViewModel model)
+    /// <param name="opensFromTopEdge">Cannot be changed later, because Windows needs a different kind of window for each.</param>
+    public PanelWindow(PanelViewModel model, bool opensFromTopEdge)
     {
         _model = model;
         DataContext = model;
         InitializeComponent();
+        if (opensFromTopEdge)
+        {
+            AllowsTransparency = true;
+            ThemeMode = ThemeMode.Dark; // matches the black shape
+            Tint.Visibility = Frame.Visibility = Visibility.Collapsed;
+            _morph = new PanelMorph(this);
+        }
+        else
+        {
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                CaptionHeight = 0, GlassFrameThickness = new Thickness(-1), ResizeBorderThickness = default, UseAeroCaptionButtons = false,
+            });
+        }
 
         model.PropertyChanged += OnModelChanged;
+        App.Current.Store.Changed += OnStoreChanged;
         Deactivated += (_, _) =>
         {
             if (!_isBusy) HidePanel();
@@ -31,38 +51,83 @@ public partial class PanelWindow : Window
         // The window is reused, so Alt+F4 only hides it.
         Closing += (_, closing) =>
         {
-            closing.Cancel = true;
+            closing.Cancel = !_isDiscarded;
             HidePanel();
         };
-        App.Current.Store.Changed += () =>
-        {
-            if (IsVisible) _model.Refresh();
-        };
     }
+
+    /// <summary>False as soon as the panel starts to close, although it is still visible for a moment.</summary>
+    public bool IsOpen { get; private set; }
 
     public void ShowPanel()
     {
         var active = NativeMethods.GetForegroundWindow();
         if (active != WindowPlacement.HandleOf(this)) _previousWindow = active;
 
+        IsOpen = true;
         _model.Reset();
         UpdateHints();
         var monitor = WindowPlacement.MonitorOf(_previousWindow);
-        WindowPlacement.PlaceNearCenter(this, monitor);
-        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
-        Show();
-        WindowPlacement.PlaceNearCenter(this, monitor); // again, because the size changes with the DPI of the new screen
-        Tint.Opacity = WindowPlacement.ApplyFlyoutLook(this) ? 0.6 : 1;
+        if (_morph is null) ShowInCenter(monitor);
+        else ShowAtTopEdge(_morph, monitor);
         Activate();
         NativeMethods.SetForegroundWindow(WindowPlacement.HandleOf(this));
         SearchBox.Focus();
     }
 
+    private void ShowInCenter(nint monitor)
+    {
+        WindowPlacement.PlaceNearCenter(this, monitor);
+        Root.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(120)));
+        Show();
+        WindowPlacement.PlaceNearCenter(this, monitor); // again, because the size changes with the DPI of the new screen
+        Tint.Opacity = WindowPlacement.ApplyFlyoutLook(this) ? 0.6 : 1;
+    }
+
+    private void ShowAtTopEdge(PanelMorph morph, nint monitor)
+    {
+        WindowPlacement.MakeToolWindow(this);
+        WindowPlacement.LetMouseThrough(this, false);
+        WindowPlacement.PlaceAtTopEdge(this, monitor);
+        Show();
+        WindowPlacement.PlaceAtTopEdge(this, monitor);
+        UpdateLayout();
+        morph.Open();
+    }
+
     public void HidePanel()
     {
-        if (!IsVisible) return;
+        if (!IsOpen) return;
+        IsOpen = false;
+        if (_morph is null || _isDiscarded)
+        {
+            FinishHiding();
+            return;
+        }
+        // The app underneath gets the mouse and the keyboard back at once, and does not wait for the animation.
+        WindowPlacement.LetMouseThrough(this, true);
+        if (IsActive && _previousWindow != 0) NativeMethods.SetForegroundWindow(_previousWindow);
+        _morph.Close(FinishHiding);
+    }
+
+    private void FinishHiding()
+    {
         Hide();
         List.ItemsSource = null; // lets go of the images
+    }
+
+    /// <summary>Closes the window for good, to make place for one of the other kind.</summary>
+    public void Discard()
+    {
+        _isDiscarded = true;
+        _model.PropertyChanged -= OnModelChanged;
+        App.Current.Store.Changed -= OnStoreChanged;
+        Close();
+    }
+
+    private void OnStoreChanged()
+    {
+        if (IsOpen) _model.Refresh();
     }
 
     // ---- State to view ----
@@ -133,7 +198,7 @@ public partial class PanelWindow : Window
     {
         base.OnPreviewKeyDown(e);
         if (_isBusy) return;
-        e.Handled = _model.IsAddingSnippet ? HandleFormKey(e.Key) : HandleKey(e.Key, Keyboard.Modifiers);
+        e.Handled = !IsOpen || (_model.IsAddingSnippet ? HandleFormKey(e.Key) : HandleKey(e.Key, Keyboard.Modifiers));
     }
 
     private bool HandleFormKey(Key key)
@@ -211,7 +276,7 @@ public partial class PanelWindow : Window
         finally
         {
             _isBusy = false;
-            if (IsVisible && !IsActive) Activate();
+            if (IsOpen && !IsActive) Activate();
         }
     }
 

@@ -16,6 +16,9 @@ public sealed class AppSettings
     public bool AutoDetectSensitive { get; set; } = true;
     public bool PlaySoundOnCopy { get; set; }
     public bool CheckForUpdates { get; set; } = true;
+    /// <summary>False for the classic window in the middle of the screen.</summary>
+    public bool OpenPanelFromTopEdge { get; set; } = true;
+    public bool ShelfEnabled { get; set; } = true;
     public int SecureItemTtlSeconds { get; set; } = 86_400;
     public string Hotkey { get; set; } = HotkeyGesture.Default.ToString();
 

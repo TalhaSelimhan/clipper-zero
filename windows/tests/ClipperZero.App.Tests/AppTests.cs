@@ -9,7 +9,7 @@ using DataObject = System.Windows.Forms.DataObject;
 
 namespace ClipperZero.App.Tests;
 
-public sealed class AppTests : IClassFixture<AppFixture>
+public sealed partial class AppTests : IClassFixture<AppFixture>
 {
     private const string AwsKey = "AKIAIOSFODNN7EXAMPLE";
     private readonly AppFixture _app;
@@ -204,6 +204,8 @@ public sealed class AppTests : IClassFixture<AppFixture>
         AppFixture.Screenshot($"panel-snippets-{theme}");
         _app.Press(Keys.Escape);
 
+        AppFixture.Eventually(() => !_app.OnApp(() => _app.Panel.IsVisible), "The panel did not go away.");
+
         var flyout = _app.OnApp(() => _app.App.Windows.OfType<Views.TrayFlyout>().Single());
         _app.OnApp(flyout.Toggle);
         Thread.Sleep(400);
@@ -252,6 +254,31 @@ public sealed class AppTests : IClassFixture<AppFixture>
         Assert.False(_app.OnApp(() => settings.UpdateButton.IsEnabled));
         Assert.Contains("installer", _app.OnApp(() => settings.UpdateText.Text));
         _app.OnApp(settings.Close);
+    }
+
+    [Fact]
+    public void The_classic_window_can_be_chosen_in_settings()
+    {
+        _app.OnApp(_app.App.OpenSettings);
+        var settings = _app.OnApp(() => _app.App.Windows.OfType<Views.SettingsWindow>().Single());
+        _app.OnApp(() => settings.PanelStyle.SelectedIndex = 1);
+        _app.OnApp(settings.Close);
+        _app.FocusOther();
+        try
+        {
+            _app.Copy("from the classic window");
+            _app.OpenPanel();
+            Assert.False(_app.OnApp(() => _app.Panel.AllowsTransparency));
+            AppFixture.Screenshot("panel-classic");
+            _app.Press(Keys.Enter);
+            AppFixture.Eventually(() => _app.OtherText == "from the classic window", "The clip was not pasted.");
+        }
+        finally
+        {
+            _app.OnApp(() => _app.App.ChoosePanel(opensFromTopEdge: true));
+        }
+        _app.OpenPanel();
+        Assert.True(_app.OnApp(() => _app.Panel.AllowsTransparency));
     }
 
     private void CopyNewestFromPanel()

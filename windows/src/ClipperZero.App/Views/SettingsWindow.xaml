@@ -45,6 +45,25 @@
                     </Border>
                     <Border Style="{StaticResource Card}">
                         <DockPanel>
+                            <ComboBox x:Name="PanelStyle" DockPanel.Dock="Right" MinWidth="190"
+                                      AutomationProperties.Name="Clipboard panel" SelectionChanged="OnPanelStyle">
+                                <ComboBoxItem Content="Opens from the top edge" />
+                                <ComboBoxItem Content="Classic window" />
+                            </ComboBox>
+                            <TextBlock Style="{StaticResource Label}" Text="Clipboard panel" />
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <DockPanel>
+                            <CheckBox x:Name="UseShelf" DockPanel.Dock="Right" MinWidth="0" AutomationProperties.Name="File shelf" Click="OnUseShelf" />
+                            <StackPanel Style="{StaticResource CardLabel}">
+                                <TextBlock Style="{StaticResource Label}" Text="File shelf" />
+                                <TextBlock Style="{StaticResource Caption}" Text="Keeps files and links that you drag to the top of the screen" TextWrapping="Wrap" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+                    <Border Style="{StaticResource Card}">
+                        <DockPanel>
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <TextBlock x:Name="HistoryLimitText" Style="{StaticResource Label}" Margin="0,0,12,0" />
                                 <Slider x:Name="HistoryLimit" Width="200" VerticalAlignment="Center" TickFrequency="100" IsSnapToTickEnabled="True"
