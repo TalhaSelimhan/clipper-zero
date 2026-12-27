@@ -9,6 +9,8 @@ A native Windows version of the macOS app in this repository. C#, WPF and .NET 1
 | Clipboard history with duplicates merged | ✓ |
 | Text, rich text, images, files, links, colors | ✓ Colors are recognised from text such as `#FF8800`, because Windows has no color format |
 | Floating panel, search, preview, pinning | ✓ |
+| Panel that opens out of the notch | ✓ Out of the middle of the top edge, because PCs have no notch. The classic window can be chosen in Settings |
+| File shelf in the notch | ✓ In the same place. See below |
 | Snippets | ✓ On this PC only |
 | Secure items, secret detection, expiry | ✓ Unlocked with Windows Hello, key protected with DPAPI |
 | Excluded apps | ✓ By `.exe` name |
@@ -28,6 +30,17 @@ What the Windows version does differently on purpose:
 - Copied spreadsheet cells are kept as text, although Excel offers a picture too.
 
 Windows does not let a normal app send keys to a window that runs as administrator. Pasting into one does nothing, but the item is on the clipboard and `Ctrl+V` works.
+
+## File shelf
+
+When you drag something in any app, a black tab comes out of the middle of the screen's top edge. Drop files, folders or links on it to keep them there. A small tab with a count stays at the edge as long as the shelf holds something. Rest the pointer on it to open the shelf, and drag the items to where you need them.
+
+- Files dropped together stay one group. Click it to see and drag the single files.
+- The shelf remembers where the originals are and does not copy them. Only files from the temporary folder are copied, because they get cleaned up. An original that was moved, renamed or deleted shows as "Missing".
+- Dragging a file out hands over the original, like dragging it from Explorer. Dropped in another folder on the same disk, it is moved there.
+- Windows does not say what is being dragged until it is over the shelf, so the tab also comes out for text. It goes away again when the text gets there.
+- Pictures from web pages are kept as links. Mail attachments and text cannot be kept.
+- The tab stays away while an app fills the whole screen.
 
 ## Shortcuts
 

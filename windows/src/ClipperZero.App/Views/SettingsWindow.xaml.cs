@@ -48,6 +48,8 @@ public partial class SettingsWindow : Window
     {
         LaunchAtLogin.IsChecked = StartupRegistration.IsEnabled;
         HotkeyButton.Content = _settings.Hotkey;
+        PanelStyle.SelectedIndex = _settings.OpenPanelFromTopEdge ? 0 : 1;
+        UseShelf.IsChecked = _settings.ShelfEnabled;
         HistoryLimit.Maximum = AppSettings.MaxHistoryLimit;
         HistoryLimit.Minimum = AppSettings.MinHistoryLimit;
         HistoryLimit.Value = _settings.HistoryLimit;
@@ -60,6 +62,13 @@ public partial class SettingsWindow : Window
     private void ShowHistoryLimit() => HistoryLimitText.Text = $"{_settings.HistoryLimit:N0} clips";
 
     private void OnLaunchAtLogin(object sender, RoutedEventArgs e) => StartupRegistration.IsEnabled = LaunchAtLogin.IsChecked == true;
+
+    private void OnPanelStyle(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_isLoading) App.Current.ChoosePanel(opensFromTopEdge: PanelStyle.SelectedIndex == 0);
+    }
+
+    private void OnUseShelf(object sender, RoutedEventArgs e) => App.Current.EnableShelf(UseShelf.IsChecked == true);
 
     private void OnHistoryLimit(object sender, RoutedPropertyChangedEventArgs<double> e)
     {

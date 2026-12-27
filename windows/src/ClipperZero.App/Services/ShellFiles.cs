@@ -24,7 +24,7 @@ internal sealed record FileDetails(string Name, string? TypeAndSize, string Fold
             FileList.NameOf(path),
             typeAndSize.Length == 0 ? null : typeAndSize,
             Path.GetDirectoryName(path) ?? path,
-            LoadThumbnail(path, imageSize));
+            LoadImage(path, imageSize));
     }
 
     private static string DescribeSize(long bytes)
@@ -40,13 +40,20 @@ internal sealed record FileDetails(string Name, string? TypeAndSize, string Fold
         return unit == 0 ? $"{size:0} B" : $"{size:0.#} {units[unit]}";
     }
 
-    /// <summary>The same preview or icon that Explorer shows.</summary>
-    private static ImageSource? LoadThumbnail(string path, int size)
+    /// <summary>A picture of what is in the file. Null for files that have nothing to show, such as folders.</summary>
+    public static ImageSource? LoadPreview(string path, int size) => LoadImage(path, size, SIIGBF_THUMBNAILONLY);
+
+    public static ImageSource? LoadIcon(string path, int size) => LoadImage(path, size, SIIGBF_ICONONLY);
+
+    private const int SIIGBF_ICONONLY = 0x4, SIIGBF_THUMBNAILONLY = 0x8;
+
+    /// <summary>Without <paramref name="flags"/>, the same preview or icon that Explorer shows.</summary>
+    private static ImageSource? LoadImage(string path, int size, int flags = 0)
     {
         try
         {
             NativeMethods.SHCreateItemFromParsingName(path, 0, typeof(NativeMethods.IShellItemImageFactory).GUID, out var factory);
-            if (factory.GetImage(new NativeMethods.SIZE { Width = size, Height = size }, 0, out var bitmap) != 0) return null;
+            if (factory.GetImage(new NativeMethods.SIZE { Width = size, Height = size }, flags, out var bitmap) != 0) return null;
             try
             {
                 var image = Imaging.CreateBitmapSourceFromHBitmap(bitmap, 0, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());

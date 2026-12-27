@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>Clipper Zero</Product>
     <Company>Talha Selimhan</Company>
     <!-- Lets the WPF project compile on macOS and Linux too. It still only runs on Windows. -->

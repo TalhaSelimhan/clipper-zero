@@ -6,10 +6,6 @@
         WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" Topmost="True"
         WindowStartupLocation="Manual" Background="Transparent"
         TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" GlassFrameThickness="-1" ResizeBorderThickness="0" UseAeroCaptionButtons="False" />
-    </WindowChrome.WindowChrome>
-
     <Window.Resources>
         <DataTemplate x:Key="Row" DataType="{x:Type local:RowView}">
             <StackPanel>
@@ -173,6 +169,6 @@
                 </ListBox>
             </Grid>
         </DockPanel>
-        <Border BorderThickness="1" CornerRadius="8" BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" IsHitTestVisible="False" />
+        <Border x:Name="Frame" BorderThickness="1" CornerRadius="8" BorderBrush="{DynamicResource SurfaceStrokeColorDefaultBrush}" IsHitTestVisible="False" />
     </Grid>
 </Window>
