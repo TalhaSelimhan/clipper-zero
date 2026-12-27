@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private(set) var clipboardMonitor: ClipboardMonitor!
     private(set) var panelController: PanelController!
+    private(set) var shelfController: ShelfController!
     private(set) var hotkeyManager: GlobalHotkeyManager!
     private(set) var cleanupService: SecureItemCleanupService!
 
@@ -31,6 +32,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func setup() {
         clipboardMonitor = ClipboardMonitor(modelContainer: modelContainer)
         panelController = PanelController(modelContainer: modelContainer)
+        shelfController = ShelfController(isNotchInUse: { [weak self] in
+            self?.panelController.isVisible ?? false
+        })
         cleanupService = SecureItemCleanupService(modelContainer: modelContainer)
         hotkeyManager = GlobalHotkeyManager { [weak self] in
             self?.panelController.togglePanel()
@@ -198,5 +202,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         clipboardMonitor.start()
         cleanupService.start()
         hotkeyManager.register()
+        shelfController.start()
     }
 }
