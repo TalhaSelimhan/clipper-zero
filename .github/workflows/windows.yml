@@ -50,6 +50,16 @@ jobs:
           path: ${{ runner.temp }}\screenshots
           if-no-files-found: ignore
 
+      - name: Print a screenshot
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 'settings-4-light', 'settings-4-dark') {
+            $i = [Drawing.Image]::FromFile("$env:RUNNER_TEMP\screenshots\$n.png"); $m = [IO.MemoryStream]::new()
+            $i.Save($m, [Drawing.Imaging.ImageFormat]::Jpeg); "SHOT $n " + [Convert]::ToBase64String($m.ToArray())
+          }
+
   # The tests above run inside the test process. This installs and starts the files that people will download.
   installer:
     runs-on: windows-latest
