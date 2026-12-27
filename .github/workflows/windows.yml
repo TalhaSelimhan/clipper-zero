@@ -1,0 +1,87 @@
+name: Windows
+
+on:
+  pull_request:
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  push:
+    branches: [main]
+    paths: ['windows/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: windows
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+
+      - name: Build
+        run: dotnet build ClipperZero.slnx -c Release
+
+      - name: Test the core
+        run: dotnet test tests/ClipperZero.Core.Tests -c Release --no-build
+
+      # These use the real clipboard and press real keys on the runner's desktop.
+      - name: Test the app
+        env:
+          CLIPPERZERO_SCREENSHOTS: ${{ runner.temp }}\screenshots
+        run: dotnet test tests/ClipperZero.App.Tests -c Release --no-build --logger "console;verbosity=normal"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}\screenshots
+          if-no-files-found: ignore
+
+  # The tests above run inside the test process. This installs and starts the files that people will download.
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+
+      - name: Pack two versions
+        run: |
+          build/pack.ps1 -Version 0.0.1 -Output $env:RUNNER_TEMP\first
+          New-Item -ItemType Directory $env:RUNNER_TEMP\second | Out-Null
+          Copy-Item $env:RUNNER_TEMP\first\*-full.nupkg $env:RUNNER_TEMP\second
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          build/pack.ps1 -Version $version -Output $env:RUNNER_TEMP\second
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Get-ChildItem $env:RUNNER_TEMP\second | Format-Table Name, @{ Name = 'MB'; Expression = { '{0:N1}' -f ($_.Length / 1MB) } }
+
+      - name: Install, update and uninstall
+        run: >
+          build/test-installer.ps1 -FirstVersion 0.0.1 -SecondVersion $env:VERSION
+          -Setup $env:RUNNER_TEMP\first\TSelim.ClipperZero-win-Setup.exe -Feed $env:RUNNER_TEMP\second
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ClipperZero-Setup
+          path: ${{ runner.temp }}\second\TSelim.ClipperZero-win-Setup.exe

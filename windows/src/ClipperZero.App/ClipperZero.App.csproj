@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>ClipperZero</AssemblyName>
+    <RootNamespace>ClipperZero.App</RootNamespace>
+    <!-- The Windows SDK version in the name gives access to the Windows Hello API. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon, which WPF does not have. -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Program.Main has to run before WPF starts, so App.xaml must not bring its own Main. -->
+    <StartupObject>ClipperZero.App.Program</StartupObject>
+    <!-- The app is in English. This leaves out the translated messages of WPF and Windows Forms. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
+    <AssemblyTitle>Clipper Zero</AssemblyTitle>
+    <!-- WPF0001: the Fluent theme switch is still marked experimental. WFO0003: DPI awareness is set in the manifest for WPF. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ClipperZero.App.Tests" />
+    <ProjectReference Include="../ClipperZero.Core/ClipperZero.Core.csproj" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
+    <Resource Include="Assets/*" />
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+    <Using Include="System.IO" />
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+</Project>

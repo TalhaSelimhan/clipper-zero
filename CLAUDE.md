@@ -15,7 +15,16 @@ Clipper Zero is a macOS clipboard history manager with snippet support. Menu bar
 - **PanelController** manages the floating clipboard panel as an NSPanel (AppKit), not a SwiftUI window
 - **Sparkle** handles auto-updates with EdDSA-signed appcast hosted on GitHub Pages (`docs/appcast.xml`)
 
-## Build
+## Windows version
+
+`windows/` is a separate native app (C#, WPF, .NET 10) that mirrors the macOS app. No code is shared. See `windows/README.md` for the feature status.
+
+- `ClipperZero.Core` holds logic and storage and builds on any OS; `ClipperZero.App` holds WPF and Win32 code
+- Behavior changes to shared features (capture rules, secret patterns, retention) should be made in both apps
+- Build and test with `dotnet` from `windows/`; CI is `.github/workflows/windows.yml`
+- Releases are tagged `windows-vX.Y.Z` by `.github/workflows/windows-release.yml`, never `v*`, which starts the macOS release
+
+## Build (macOS)
 
 Use XcodeBuildMCP tools to build, run, and test — not raw xcodebuild commands. The project is `clipper-zero.xcodeproj` with a single scheme.
 
