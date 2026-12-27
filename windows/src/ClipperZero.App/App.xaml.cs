@@ -23,6 +23,7 @@ public partial class App : Application
     private CaptureService _capture = null!;
     private DispatcherTimer _captureDelay = null!;
     private DispatcherTimer _cleanup = null!;
+    private DispatcherTimer _updateCheck = null!;
     private IReadOnlyList<SourceApp> _copySources = [];
     private SoundPlayer? _pop;
     private TrayIcon? _tray;
@@ -36,6 +37,7 @@ public partial class App : Application
     internal ClipStore Store { get; private set; } = null!;
     internal SecureItems SecureItems { get; private set; } = null!;
     internal PasteService Paste { get; private set; } = null!;
+    internal UpdateService Updates { get; private set; } = null!;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -54,6 +56,13 @@ public partial class App : Application
         Trace.Listeners.Add(new TextWriterTraceListener(Path.Combine(folder, "log.txt")) { TraceOutputOptions = TraceOptions.DateTime });
         Trace.AutoFlush = true;
         DispatcherUnhandledException += (_, error) => Trace.TraceError($"Unhandled error: {error.Exception}");
+
+        Updates = new UpdateService();
+        if (Updates.InstallWaitingUpdate())
+        {
+            Shutdown();
+            return;
+        }
 
         Settings = AppSettings.Load(Path.Combine(folder, "settings.json"));
         Store = ClipStore.Open(Path.Combine(folder, "clips.db"));
@@ -98,6 +107,12 @@ public partial class App : Application
         }
         _settingsWindow.Show();
         _settingsWindow.Activate();
+    }
+
+    internal void RestartToUpdate()
+    {
+        Updates.InstallAfterExit();
+        Shutdown();
     }
 
     /// <summary>Uses a new hotkey right away. The old one stays if another app has already taken the new one.</summary>
@@ -148,6 +163,18 @@ public partial class App : Application
         _cleanup = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
         _cleanup.Tick += (_, _) => Store.DeleteExpiredClips();
         _cleanup.Start();
+
+        Updates.Changed += () =>
+        {
+            if (Updates.Status == UpdateStatus.Ready) _tray.OfferUpdate(Updates.ReadyVersion!, RestartToUpdate);
+        };
+        _updateCheck = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) }; // not while Windows is still busy signing in
+        _updateCheck.Tick += (_, _) =>
+        {
+            _updateCheck.Interval = TimeSpan.FromHours(12);
+            if (Settings.CheckForUpdates) _ = Updates.CheckAsync();
+        };
+        _updateCheck.Start();
 
         _messages.HotkeyPressed += TogglePanel;
         var gesture = HotkeyGesture.Parse(Settings.Hotkey) ?? HotkeyGesture.Default;

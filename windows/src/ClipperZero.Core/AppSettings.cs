@@ -15,6 +15,7 @@ public sealed class AppSettings
     public bool HasCompletedOnboarding { get; set; }
     public bool AutoDetectSensitive { get; set; } = true;
     public bool PlaySoundOnCopy { get; set; }
+    public bool CheckForUpdates { get; set; } = true;
     public int SecureItemTtlSeconds { get; set; } = 86_400;
     public string Hotkey { get; set; } = HotkeyGesture.Default.ToString();
 

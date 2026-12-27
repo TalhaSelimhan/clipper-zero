@@ -1,0 +1,84 @@
+name: Release Windows
+
+# Started by hand: Actions > Release Windows > Run workflow. It releases the version in windows/Directory.Build.props.
+# The tag is windows-vX.Y.Z, because tags that begin with "v" start the macOS release.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/windows.yml
+
+  release:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+
+      # With the previous package, people who have that version only download what changed.
+      - name: Get the previous version
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $version = ([xml](Get-Content windows/Directory.Build.props)).Project.PropertyGroup.Version
+          $tags = @(gh api "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft | not) | .tag_name | select(startswith("windows-v"))')
+          if ($tags -contains "windows-v$version") { throw "Version $version is already released. Raise it in windows/Directory.Build.props first." }
+
+          New-Item -ItemType Directory $env:RUNNER_TEMP\release | Out-Null
+          $previous = $tags | Sort-Object { [version]($_ -replace '^windows-v') } | Select-Object -Last 1
+          if ($previous) { gh release download $previous --pattern '*-full.nupkg' --dir $env:RUNNER_TEMP\release }
+          "VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Pack
+        run: windows/build/pack.ps1 -Version $env:VERSION -Output $env:RUNNER_TEMP\release
+
+      - name: Create the release
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          Set-Location $env:RUNNER_TEMP\release
+          $setup = "ClipperZero-$env:VERSION-Setup.exe"
+          Move-Item TSelim.ClipperZero-win-Setup.exe $setup
+          @"
+          ## Installation
+          1. Download ``$setup`` below and run it. It needs Windows 10 version 2004 or later, and no administrator rights.
+          2. Windows may warn about an unknown publisher, because the installer is not signed yet. Choose **More info**, then **Run anyway**.
+
+          The app updates itself from then on. The ``.nupkg`` files are for these updates.
+          "@ | Set-Content notes.md
+          # Not "latest": that is the macOS release, and links to it exist.
+          gh release create "windows-v$env:VERSION" $setup (Get-Item "*-$env:VERSION-*.nupkg").FullName `
+            --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest=false `
+            --title "Clipper Zero for Windows $env:VERSION" --notes-file notes.md
+
+      # Installed apps look at this file. It comes last, when everything it points to can be downloaded.
+      - name: Tell installed apps about it
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          git config user.name 'github-actions[bot]'
+          git config user.email 'github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          git checkout -B main origin/main
+          New-Item -ItemType Directory docs/windows -Force | Out-Null
+          Copy-Item $env:RUNNER_TEMP\release\releases.win.json docs/windows/
+          git add docs/windows/releases.win.json
+          git commit -m "Update the Windows release list for windows-v$env:VERSION"
+          git push origin main

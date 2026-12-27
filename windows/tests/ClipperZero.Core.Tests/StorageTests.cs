@@ -51,11 +51,13 @@ public sealed class StorageTests : IDisposable
         Assert.Equal(1000, settings.HistoryLimit);
         settings.HistoryLimit = 5;
         settings.PlaySoundOnCopy = true;
+        settings.CheckForUpdates = false;
         settings.Save();
 
         var loaded = AppSettings.Load(SettingsPath);
         Assert.Equal(100, loaded.HistoryLimit);
         Assert.True(loaded.PlaySoundOnCopy);
+        Assert.False(loaded.CheckForUpdates);
     }
 
     [Fact]

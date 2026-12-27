@@ -22,6 +22,7 @@ public sealed class AppFixture : IDisposable
 
     public AppFixture()
     {
+        Velopack.VelopackApp.Build().SetAutoApplyOnStartup(false).Run(); // like Program.Main, which does not run here
         Environment.SetEnvironmentVariable("CLIPPERZERO_DATA_DIR", _folder);
         File.WriteAllText(Path.Combine(_folder, "settings.json"), """{ "HasCompletedOnboarding": true }""");
 

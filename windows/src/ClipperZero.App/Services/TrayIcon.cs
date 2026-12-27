@@ -31,6 +31,15 @@ internal sealed class TrayIcon : IDisposable
 
     public void Notify(string title, string message) => _icon.ShowBalloonTip(5000, title, message, ToolTipIcon.Info);
 
+    /// <summary>Puts the update at the top of the menu. The user decides when to restart.</summary>
+    public void OfferUpdate(string version, Action restart)
+    {
+        var menu = _icon.ContextMenuStrip!;
+        menu.Items.Insert(0, new ToolStripMenuItem($"Restart to update to {version}", null, (_, _) => restart()));
+        menu.Items.Insert(1, new ToolStripSeparator());
+        Notify($"Version {version} is ready", "Right-click the tray icon to restart now. Otherwise it is installed the next time Clipper Zero starts.");
+    }
+
     public void Dispose()
     {
         // Without this the icon stays in the tray until the mouse moves over it.

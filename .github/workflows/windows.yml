@@ -7,16 +7,17 @@ on:
     branches: [main]
     paths: ['windows/**', '.github/workflows/windows.yml']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
+  test:
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -42,41 +43,6 @@ jobs:
           CLIPPERZERO_SCREENSHOTS: ${{ runner.temp }}\screenshots
         run: dotnet test tests/ClipperZero.App.Tests -c Release --no-build --logger "console;verbosity=normal"
 
-      - name: Publish
-        run: >
-          dotnet publish src/ClipperZero.App -c Release -r win-x64 --self-contained -o ${{ runner.temp }}\publish
-          -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true
-          -p:EnableCompressionInSingleFile=true -p:DebugType=embedded
-
-      # The tests above run inside the test process. This starts the file that people will download.
-      - name: Check that the published app starts
-        shell: pwsh
-        run: |
-          $exe = "$env:RUNNER_TEMP\publish\ClipperZero.exe"
-          $env:CLIPPERZERO_DATA_DIR = "$env:RUNNER_TEMP\smoke"
-          New-Item -ItemType Directory $env:CLIPPERZERO_DATA_DIR | Out-Null
-          '{ "HasCompletedOnboarding": true }' | Set-Content "$env:CLIPPERZERO_DATA_DIR\settings.json"
-
-          $app = Start-Process $exe -PassThru
-          Start-Sleep 10
-          if ($app.HasExited) { Get-Content "$env:CLIPPERZERO_DATA_DIR\log.txt" -ErrorAction Ignore; throw "The app stopped with code $($app.ExitCode)." }
-
-          $second = Start-Process $exe -PassThru
-          if (-not $second.WaitForExit(15000)) { throw 'A second start kept running next to the first one.' }
-          Start-Sleep 2
-          # The panel is not in the taskbar, so Windows does not report it as the main window of the process.
-          Add-Type -Namespace Native -Name User32 -MemberDefinition @'
-          [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr className, string title);
-          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
-          '@
-          $panel = [Native.User32]::FindWindow([IntPtr]::Zero, 'Clipper Zero')
-          if ($app.HasExited -or -not [Native.User32]::IsWindowVisible($panel)) {
-            Get-Content "$env:CLIPPERZERO_DATA_DIR\log.txt" -ErrorAction Ignore
-            throw "The second start did not open the panel of the first one (window $panel, exited $($app.HasExited))."
-          }
-          Stop-Process $app
-          "Size: {0:N0} MB" -f ((Get-Item $exe).Length / 1MB)
-
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -84,7 +50,38 @@ jobs:
           path: ${{ runner.temp }}\screenshots
           if-no-files-found: ignore
 
+  # The tests above run inside the test process. This installs and starts the files that people will download.
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: windows/global.json
+
+      - name: Pack two versions
+        run: |
+          build/pack.ps1 -Version 0.0.1 -Output $env:RUNNER_TEMP\first
+          New-Item -ItemType Directory $env:RUNNER_TEMP\second | Out-Null
+          Copy-Item $env:RUNNER_TEMP\first\*-full.nupkg $env:RUNNER_TEMP\second
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          build/pack.ps1 -Version $version -Output $env:RUNNER_TEMP\second
+          "VERSION=$version" >> $env:GITHUB_ENV
+          Get-ChildItem $env:RUNNER_TEMP\second | Format-Table Name, @{ Name = 'MB'; Expression = { '{0:N1}' -f ($_.Length / 1MB) } }
+
+      - name: Install, update and uninstall
+        run: >
+          build/test-installer.ps1 -FirstVersion 0.0.1 -SecondVersion $env:VERSION
+          -Setup $env:RUNNER_TEMP\first\TSelim.ClipperZero-win-Setup.exe -Feed $env:RUNNER_TEMP\second
+
       - uses: actions/upload-artifact@v7
         with:
-          name: ClipperZero-win-x64
-          path: ${{ runner.temp }}\publish\ClipperZero.exe
+          name: ClipperZero-Setup
+          path: ${{ runner.temp }}\second\TSelim.ClipperZero-win-Setup.exe

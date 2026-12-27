@@ -15,7 +15,10 @@ A native Windows version of the macOS app in this repository. C#, WPF and .NET 1
 | Menu bar window | ✓ Tray icon |
 | Welcome pages, launch at login, sound | ✓ |
 | iCloud snippet sync | Not yet |
-| Automatic updates, installer, code signing | Not yet |
+| Installer, automatic updates | ✓ |
+| Code signing | Not yet. Windows warns about an unknown publisher during installation |
+
+The installer needs no administrator rights. The app looks for a new version every 12 hours, downloads it, and installs it when it restarts. This can be turned off under Settings, About. Uninstalling keeps the history and settings in `%LOCALAPPDATA%\Clipper Zero`.
 
 What the Windows version does differently on purpose:
 
@@ -58,3 +61,12 @@ dotnet test tests/ClipperZero.App.Tests   # takes over the clipboard, keyboard a
 - `src/ClipperZero.App` has the windows and everything that talks to the system.
 
 Data is in `%LOCALAPPDATA%\Clipper Zero`. Set `CLIPPERZERO_DATA_DIR` to use another folder.
+
+## Releasing
+
+1. Raise `Version` in `Directory.Build.props` and merge that to `main`.
+2. Run the "Release Windows" workflow from the Actions tab. It runs all checks, creates the release `windows-vX.Y.Z` with the installer, and updates `docs/windows/releases.win.json`, where installed apps look for updates.
+
+Do not create the tag by hand. Tags that begin with `v` start the macOS release instead.
+
+[Velopack](https://velopack.io) makes the installer and the updates. `build/pack.ps1` runs it, and `build/test-installer.ps1` installs, updates and uninstalls the app on the CI machine. Keep the version of `vpk` in `.config/dotnet-tools.json` equal to the version of the `Velopack` package.

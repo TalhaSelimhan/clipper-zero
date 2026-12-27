@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,6 +15,7 @@ public partial class SettingsWindow : Window
 
     private readonly AppSettings _settings = App.Current.Settings;
     private readonly ClipStore _store = App.Current.Store;
+    private readonly UpdateService _updates = App.Current.Updates;
 
     /// <summary>True while controls are being filled, so that this does not count as the user changing something.</summary>
     private bool _isLoading = true;
@@ -27,13 +27,17 @@ public partial class SettingsWindow : Window
         LoadGeneral();
         LoadExcludedApps();
         LoadSnippets();
-        VersionText.Text = $"Version {Assembly.GetExecutingAssembly().GetName().Version?.ToString(3)}";
+        VersionText.Text = $"Version {_updates.CurrentVersion}";
+        CheckForUpdates.IsChecked = _settings.CheckForUpdates;
+        ShowUpdateStatus();
         _isLoading = false;
 
         _store.Changed += LoadSnippets;
+        _updates.Changed += ShowUpdateStatus;
         Closed += (_, _) =>
         {
             _store.Changed -= LoadSnippets;
+            _updates.Changed -= ShowUpdateStatus;
             StopRecordingHotkey();
         };
     }
@@ -257,6 +261,37 @@ public partial class SettingsWindow : Window
     }
 
     // ---- About ----
+
+    private void ShowUpdateStatus()
+    {
+        var isReady = _updates.Status == UpdateStatus.Ready;
+        UpdateButton.Content = isReady ? "Restart to Update" : "Check for Updates";
+        UpdateButton.IsEnabled = _updates.IsSupported && _updates.Status is not (UpdateStatus.Checking or UpdateStatus.Downloading);
+        CheckForUpdates.IsEnabled = _updates.IsSupported;
+        UpdateText.Text = !_updates.IsSupported
+            ? "Updates work when the app is installed with the installer."
+            : _updates.Status switch
+            {
+                UpdateStatus.Checking => "Checking…",
+                UpdateStatus.Downloading => "Downloading a new version…",
+                UpdateStatus.UpToDate => "This is the newest version.",
+                UpdateStatus.Ready => $"Version {_updates.ReadyVersion} is ready to install.",
+                UpdateStatus.Failed => "The update did not work. Check your connection and try again.",
+                _ => "",
+            };
+    }
+
+    private async void OnUpdate(object sender, RoutedEventArgs e)
+    {
+        if (_updates.Status == UpdateStatus.Ready) App.Current.RestartToUpdate();
+        else await _updates.CheckAsync();
+    }
+
+    private void OnCheckForUpdates(object sender, RoutedEventArgs e)
+    {
+        _settings.CheckForUpdates = CheckForUpdates.IsChecked == true;
+        _settings.Save();
+    }
 
     private void OnOpenReleases(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo(ReleasesUrl) { UseShellExecute = true })?.Dispose();

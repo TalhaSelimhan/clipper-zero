@@ -244,6 +244,16 @@ public sealed class AppTests : IClassFixture<AppFixture>
         Assert.Equal(before, _app.OnApp(() => Services.StartupRegistration.IsEnabled));
     }
 
+    [Fact]
+    public void A_copy_that_was_not_installed_does_not_offer_updates()
+    {
+        _app.OnApp(_app.App.OpenSettings);
+        var settings = _app.OnApp(() => _app.App.Windows.OfType<Views.SettingsWindow>().Single());
+        Assert.False(_app.OnApp(() => settings.UpdateButton.IsEnabled));
+        Assert.Contains("installer", _app.OnApp(() => settings.UpdateText.Text));
+        _app.OnApp(settings.Close);
+    }
+
     private void CopyNewestFromPanel()
     {
         _app.OpenPanel();

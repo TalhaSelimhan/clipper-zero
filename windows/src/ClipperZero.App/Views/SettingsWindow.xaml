@@ -161,6 +161,11 @@
                 <TextBlock Style="{StaticResource Label}" Text="Clipper Zero" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,12,0,4" />
                 <TextBlock Style="{StaticResource Caption}" Text="A lightweight clipboard manager for Windows" HorizontalAlignment="Center" />
                 <TextBlock x:Name="VersionText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,16" />
+                <Button x:Name="UpdateButton" HorizontalAlignment="Center" Click="OnUpdate" />
+                <TextBlock x:Name="UpdateText" Style="{StaticResource Caption}" HorizontalAlignment="Center" Margin="0,8,0,0"
+                           AutomationProperties.LiveSetting="Polite" />
+                <CheckBox x:Name="CheckForUpdates" Content="Check for updates automatically" HorizontalAlignment="Center" Margin="0,8,0,16"
+                          Click="OnCheckForUpdates" />
                 <Button Content="View releases on GitHub" HorizontalAlignment="Center" Click="OnOpenReleases" />
             </StackPanel>
         </TabItem>

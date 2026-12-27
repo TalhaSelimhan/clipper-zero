@@ -22,6 +22,7 @@ Clipper Zero is a macOS clipboard history manager with snippet support. Menu bar
 - `ClipperZero.Core` holds logic and storage and builds on any OS; `ClipperZero.App` holds WPF and Win32 code
 - Behavior changes to shared features (capture rules, secret patterns, retention) should be made in both apps
 - Build and test with `dotnet` from `windows/`; CI is `.github/workflows/windows.yml`
+- Releases are tagged `windows-vX.Y.Z` by `.github/workflows/windows-release.yml`, never `v*`, which starts the macOS release
 
 ## Build (macOS)
 
