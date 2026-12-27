@@ -68,6 +68,7 @@ try {
     Start-Sleep 5
     if (-not (Get-Running)) { throw 'The new version did not keep running.' }
 
+    if (-not (Test-Path $runKey)) { New-Item $runKey | Out-Null }
     Set-ItemProperty $runKey 'Clipper Zero' "`"$exe`""
     $uninstall = (Get-ItemProperty $uninstallKey).QuietUninstallString
     if ($uninstall -notmatch '^"([^"]+)"\s*(.*)$') { throw "Unexpected uninstall command: $uninstall" }
