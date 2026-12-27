@@ -5,14 +5,20 @@ import AppKit
 /// macOS doesn't announce drags that belong to other apps. A drag is recognised by the drag
 /// pasteboard changing while the mouse button is held down.
 final class DragMonitor {
+    /// A mouse-down handled later than this may arrive after the drag has already begun.
+    private static let maxEventDelay: TimeInterval = 0.03
+
     private let onStart: () -> Void
     private let onMove: (NSPoint) -> Void
     private let onEnd: () -> Void
 
     private let pasteboard = NSPasteboard(name: .drag)
     private var eventMonitor: Any?
-    private var dragTimer: Timer?
-    private var lastChangeCount = 0
+    /// Runs while the mouse button is held down.
+    private var pressTimer: Timer?
+    private var isDragging = false
+    /// The drag pasteboard's change count before the current press.
+    private var initialChangeCount = 0
 
     /// The closures are called on the main thread. Every start is followed by exactly one end.
     /// `onMove` gets the pointer's position on screen 60 times a second, also while it is still.
@@ -28,17 +34,19 @@ final class DragMonitor {
 
     func start() {
         guard eventMonitor == nil else { return }
-        lastChangeCount = pasteboard.changeCount
+        initialChangeCount = pasteboard.changeCount
 
         eventMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .leftMouseDragged]
         ) { [weak self] event in
-            guard let self else { return }
-            if event.type == .leftMouseDown {
-                self.lastChangeCount = self.pasteboard.changeCount
-            } else {
-                self.checkForDrag()
+            guard let self, self.pressTimer == nil else { return }
+
+            // Otherwise the count from the end of the last press still holds.
+            let delay = ProcessInfo.processInfo.systemUptime - event.timestamp
+            if event.type == .leftMouseDown, delay < Self.maxEventDelay {
+                self.initialChangeCount = self.pasteboard.changeCount
             }
+            self.followPress()
         }
     }
 
@@ -47,52 +55,51 @@ final class DragMonitor {
             NSEvent.removeMonitor(eventMonitor)
         }
         eventMonitor = nil
-        endDrag()
+        endPress()
     }
 
     /// Follows a drag out of the shelf the same way. The event monitor only notices other apps.
     func followOwnDrag() {
-        guard eventMonitor != nil, dragTimer == nil else { return }
+        guard eventMonitor != nil, pressTimer == nil else { return }
+        isDragging = true
         onStart()
-        followDrag()
+        followPress()
     }
 
-    private func checkForDrag() {
-        guard dragTimer == nil else { return }
-
-        let changeCount = pasteboard.changeCount
-        guard changeCount != lastChangeCount else { return }
-        lastChangeCount = changeCount
-
-        guard ShelfDrop.canRead(pasteboard) else { return }
-        onStart()
-        followDrag()
-    }
-
-    /// The mouse-up that ends another app's drag often never reaches a global monitor,
-    /// so the button and the pointer are polled instead, only while a drag is under way.
-    private func followDrag() {
+    /// Mouse events often stop reaching a global monitor once another app's drag begins, and what
+    /// is dragged can appear on the pasteboard a moment after its change count goes up. So the
+    /// button, the pasteboard and the pointer are polled instead, only while the button is down.
+    private func followPress() {
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkDrag() }
+            MainActor.assumeIsolated { self?.checkPress() }
         }
         RunLoop.main.add(timer, forMode: .common)
-        dragTimer = timer
-        checkDrag()
+        pressTimer = timer
+        checkPress()
     }
 
-    private func checkDrag() {
+    private func checkPress() {
         guard NSEvent.pressedMouseButtons & 1 != 0 else {
-            endDrag()
+            endPress()
             return
+        }
+        if !isDragging {
+            guard pasteboard.changeCount != initialChangeCount, ShelfDrop.canRead(pasteboard) else { return }
+            isDragging = true
+            onStart()
         }
         onMove(NSEvent.mouseLocation)
     }
 
-    private func endDrag() {
-        guard let dragTimer else { return }
-        dragTimer.invalidate()
-        self.dragTimer = nil
-        lastChangeCount = pasteboard.changeCount
-        onEnd()
+    private func endPress() {
+        guard let pressTimer else { return }
+        pressTimer.invalidate()
+        self.pressTimer = nil
+        initialChangeCount = pasteboard.changeCount
+
+        if isDragging {
+            isDragging = false
+            onEnd()
+        }
     }
 }
