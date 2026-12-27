@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import ServiceManagement
 
@@ -8,6 +9,8 @@ struct GeneralSettingsTab: View {
     @AppStorage("historyLimit") private var historyLimit = 1000
     @AppStorage("playSoundOnCopy") private var playSoundOnCopy = false
     @AppStorage("autoDetectSensitive") private var autoDetectSensitive = true
+    @AppStorage(PanelController.openFromNotchKey) private var openFromNotch = true
+    @AppStorage(ShelfController.enabledKey) private var shelfEnabled = true
     @AppStorage("secureItemTTL") private var secureItemTTL = 86400
 
     var body: some View {
@@ -28,6 +31,16 @@ struct GeneralSettingsTab: View {
                         .padding(.vertical, 4)
                         .background(Color.primary.opacity(0.1))
                         .clipShape(.rect(cornerRadius: 6))
+                }
+            }
+
+            if NSScreen.screens.contains(where: { NotchGeometry(screen: $0) != nil }) {
+                Section("Panel") {
+                    Picker("Clipboard panel", selection: $openFromNotch) {
+                        Text("Opens from the notch").tag(true)
+                        Text("Classic window").tag(false)
+                    }
+                    Toggle("Keep files and links dragged to the notch", isOn: $shelfEnabled)
                 }
             }
 

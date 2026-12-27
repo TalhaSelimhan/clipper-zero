@@ -8,6 +8,18 @@ enum PanelMetrics {
     static let height: CGFloat = 480
 }
 
+extension View {
+    /// The standalone panel's background and border. The notch panel draws its own.
+    func floatingPanelChrome() -> some View {
+        background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color.primary.opacity(0.1), lineWidth: 1)
+            )
+    }
+}
+
 struct ClipboardPanel: View {
     // MARK: - Nested Types
 
@@ -226,12 +238,6 @@ struct ClipboardPanel: View {
             FooterBar(activeSegment: activeSegment, searchText: searchText, countText: footerCountText)
         }
         .frame(width: PanelMetrics.width, height: PanelMetrics.height)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(Color.primary.opacity(0.1), lineWidth: 1)
-        )
         .onKeyPress(.escape) {
             if isAddingSnippet {
                 cancelAddSnippet()
@@ -318,9 +324,6 @@ struct ClipboardPanel: View {
             selectedIndex = 0
             expandedPreview = false
             displayLimit = 50
-        }
-        .onAppear {
-            isSearchFocused = true
         }
     }
 
