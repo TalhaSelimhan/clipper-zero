@@ -7,6 +7,8 @@ import AppKit
 final class DragMonitor {
     /// A mouse-down handled later than this may arrive after the drag has already begun.
     private static let maxEventDelay: TimeInterval = 0.03
+    /// How far the pointer has to move, in points, before a press counts as a drag.
+    private static let dragThreshold: CGFloat = 3
 
     private let onStart: () -> Void
     private let onMove: (NSPoint) -> Void
@@ -17,6 +19,8 @@ final class DragMonitor {
     /// Runs while the mouse button is held down.
     private var pressTimer: Timer?
     private var isDragging = false
+    /// Where the pointer was when the current press was first noticed.
+    private var pressLocation = NSPoint.zero
     /// The drag pasteboard's change count before the current press.
     private var initialChangeCount = 0
 
@@ -70,6 +74,7 @@ final class DragMonitor {
     /// is dragged can appear on the pasteboard a moment after its change count goes up. So the
     /// button, the pasteboard and the pointer are polled instead, only while the button is down.
     private func followPress() {
+        pressLocation = NSEvent.mouseLocation
         let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPress() }
         }
@@ -83,12 +88,16 @@ final class DragMonitor {
             endPress()
             return
         }
+        let location = NSEvent.mouseLocation
         if !isDragging {
-            guard pasteboard.changeCount != initialChangeCount, ShelfDrop.canRead(pasteboard) else { return }
+            // A click can come right after something else has changed the pasteboard.
+            guard hypot(location.x - pressLocation.x, location.y - pressLocation.y) >= Self.dragThreshold,
+                  pasteboard.changeCount != initialChangeCount,
+                  ShelfDrop.canRead(pasteboard) else { return }
             isDragging = true
             onStart()
         }
-        onMove(NSEvent.mouseLocation)
+        onMove(location)
     }
 
     private func endPress() {
